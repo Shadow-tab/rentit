@@ -70,13 +70,27 @@ web_modules/
 .env.*
 !.env.example
 
+# Local credentials and tool configuration
+.mcp.json
+.npmrc
+*.key
+*.p12
+*.pfx
+*.token
+credentials.json
+credentials.*.json
+secrets.json
+secrets.*.json
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
 
 # Next.js build output
 .next
+.next-profiles/
 out
+/build/
 
 # Nuxt.js build / generate output
 .nuxt
@@ -155,3 +169,13 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Next.js template
+.pnp
+.DS_Store
+*.pem
+.vercel
+next-env.d.ts
+
+# Local migration backups
+.migration-backup/
