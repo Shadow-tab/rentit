@@ -8,8 +8,13 @@ Install dependencies and start the development server:
 
 ```bash
 npm install
+cp .env.example .env.local
 npm run dev
 ```
+
+Set `DATABASE_URL` in `.env.local` to the Neon PostgreSQL connection string.
+Keep local environment files private; only `.env.example` with placeholders
+belongs in Git.
 
 Run the production build and quality checks:
 

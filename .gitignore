@@ -69,6 +69,8 @@ web_modules/
 .env
 .env.*
 !.env.example
+.envrc
+*.env
 
 # Local credentials and tool configuration
 .mcp.json
