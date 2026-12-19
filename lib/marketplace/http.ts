@@ -4,12 +4,16 @@ import { ZodError } from "zod"
 import { AccessError } from "@/lib/auth/access"
 import { BookingError } from "./bookings"
 
+export function isMarketplaceOrigin(request: Request) {
+  return request.headers.get("origin") === new URL(process.env.BETTER_AUTH_URL!).origin
+}
+
 export async function bookingResponse(
   request: Request,
   action: () => Promise<unknown>,
   successStatus = 200,
 ) {
-  if (request.method !== "GET" && request.headers.get("origin") !== new URL(process.env.BETTER_AUTH_URL!).origin) {
+  if (request.method !== "GET" && !isMarketplaceOrigin(request)) {
     return Response.json({ error: "Access denied." }, { status: 403 })
   }
 

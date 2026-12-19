@@ -1,8 +1,9 @@
 import "server-only"
 
-import { and, eq, or } from "drizzle-orm"
+import { and, desc, eq, or } from "drizzle-orm"
 import { z } from "zod"
 import { AccessError, requireAdministrator, requireUser } from "@/lib/auth/access"
+import { todayInKarachi } from "./presentation"
 import { db } from "@/lib/db"
 import {
   auditLogs, bookingEvents, bookings, categories, depositRecords, disputes,
@@ -20,7 +21,8 @@ const requestSchema = z.strictObject({
   listingId: z.uuid(),
   startDate: z.iso.date(),
   endDate: z.iso.date(),
-}).refine(({ startDate, endDate }) => startDate < endDate, { message: "End date must follow start date." })
+}).refine(({ startDate }) => startDate >= todayInKarachi(), { message: "Pickup date must be today or later." })
+  .refine(({ startDate, endDate }) => startDate < endDate, { message: "End date must follow start date." })
 
 const transitionSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.enum(["ACCEPTED", "REJECTED", "CANCELLED", "PICKED_UP", "RETURNED", "COMPLETED"]) }),
@@ -45,6 +47,24 @@ function bookingForUser(id: string, userId: string) {
   return and(eq(bookings.id, id), or(eq(bookings.renterId, userId), eq(bookings.ownerId, userId)))
 }
 
+export async function listMyBookings() {
+  const user = await requireUser()
+  const rows = await db.select({
+    id: bookings.id, listingId: listings.id, title: listings.title, status: bookings.status,
+    startDate: bookings.startDate, endDate: bookings.endDate,
+    dailyRateMinor: bookings.dailyRateMinor, depositMinor: bookings.depositMinor, ownerId: bookings.ownerId,
+  }).from(bookings).innerJoin(listings, eq(bookings.listingId, listings.id))
+    .where(or(eq(bookings.renterId, user.id), eq(bookings.ownerId, user.id)))
+    .orderBy(desc(bookings.createdAt)).limit(50)
+
+  return rows.map(({ ownerId, ...booking }) => {
+    const role = ownerId === user.id ? "owner" : "renter"
+    const actions = Object.entries(allowed[booking.status]).filter(([, party]) => party === role || party === "either")
+      .map(([status]) => status)
+    return { ...booking, role, actions }
+  })
+}
+
 export async function getPrivateBooking(bookingId: unknown) {
   const user = await requireUser()
   const id = bookingIdSchema.parse(bookingId)
@@ -64,7 +84,7 @@ export async function requestBooking(input: unknown) {
       depositMinor: listings.depositMinor,
       currency: listings.currency,
     }).from(listings).innerJoin(categories, eq(categories.id, listings.categoryId))
-      .where(and(eq(listings.id, request.listingId), eq(listings.published, true), eq(categories.bookingEnabled, true)))
+      .where(and(eq(listings.id, request.listingId), eq(listings.published, true), eq(listings.demonstration, false), eq(categories.bookingEnabled, true)))
       .for("share")
     if (!listing) throw new BookingError(404, "Listing unavailable for booking.")
     if (listing.ownerId === user.id) throw new AccessError(403)

@@ -1,16 +1,19 @@
 "use client"
 
+import { ArrowRight, Eye, EyeOff } from "lucide-react"
+import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
-import { Button } from "@/components/ui/button"
 import { authClient } from "@/lib/auth/client"
 
-export function AuthForm({ registration = false }: { registration?: boolean }) {
+export function AuthForm({ registration = false, destination = "/account" }: { registration?: boolean; destination?: string }) {
   const router = useRouter()
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const title = registration ? "Create an account" : "Sign in"
+  const nextQuery = destination === "/account" ? "" : `?next=${encodeURIComponent(destination)}`
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -19,17 +22,16 @@ export function AuthForm({ registration = false }: { registration?: boolean }) {
     const data = new FormData(event.currentTarget)
     const email = String(data.get("email")).trim()
     const password = String(data.get("password"))
-
     try {
       const result = registration
         ? await authClient.signUp.email({ email, password, name: String(data.get("name")).trim() })
         : await authClient.signIn.email({ email, password, rememberMe: true })
       if (result.error) {
         setError(result.error.status === 429 ? "Too many attempts. Try again in a minute." :
-          registration ? "Couldn’t create an account with those details." : "Couldn’t sign in with those credentials.")
+          registration ? "Couldn’t create an account with those details. Check your information or sign in." : "Couldn’t sign in. Check your email and password.")
         return
       }
-      router.replace("/account")
+      router.replace(destination)
       router.refresh()
     } catch {
       setError("Something went wrong. Try again.")
@@ -38,33 +40,32 @@ export function AuthForm({ registration = false }: { registration?: boolean }) {
     }
   }
 
-  const inputStyle = "w-full rounded-md border border-input bg-background px-3 py-2"
   return (
-    <main className="mx-auto max-w-md space-y-6 px-6 py-16">
-      <Link href="/" className="font-semibold">Rent!t</Link>
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      <form onSubmit={submit} className="space-y-4">
-        {registration && (
-          <label className="block space-y-1 text-sm">
-            <span>Name</span>
-            <input className={inputStyle} name="name" autoComplete="name" required maxLength={100} />
-          </label>
-        )}
-        <label className="block space-y-1 text-sm">
-          <span>Email</span>
-          <input className={inputStyle} name="email" type="email" autoComplete="email" required maxLength={254} />
-        </label>
-        <label className="block space-y-1 text-sm">
-          <span>Password</span>
-          <input className={inputStyle} name="password" type="password" autoComplete={registration ? "new-password" : "current-password"} required minLength={12} maxLength={128} />
-        </label>
-        {registration && <p className="text-sm text-muted-foreground">Use at least 12 characters.</p>}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" disabled={pending}>{pending ? "Please wait…" : title}</Button>
-      </form>
-      <Link className="text-sm underline" href={registration ? "/sign-in" : "/register"}>
-        {registration ? "Already have an account? Sign in" : "Create an account"}
-      </Link>
+    <main className="shell inner-page">
+      <div className="auth-layout">
+        <div className="auth-photo">
+          <Image src="/equipment/hero.webp" fill sizes="(max-width: 767px) 1px, 500px" alt="" className="object-cover" />
+          <p>Rent nearby.<br />Own less.</p>
+        </div>
+        <div className="auth-content">
+          <header className="page-heading"><h1>{title}</h1><p>{registration ? "Join Rent!t to rent equipment or list your own." : "Continue to your Rent!t account."}</p></header>
+          <form onSubmit={submit} className="auth-fields" aria-busy={pending}>
+            {registration && <label className="field"><span>Name</span><input name="name" autoComplete="name" required maxLength={100} /></label>}
+            <label className="field"><span>Email</span><input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+            <div className="field">
+              <label htmlFor="auth-password">Password</label>
+              <div className="password-field">
+                <input id="auth-password" name="password" type={showPassword ? "text" : "password"} aria-describedby={registration ? "password-requirements" : undefined} autoComplete={registration ? "new-password" : "current-password"} required minLength={12} maxLength={128} />
+                <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button>
+              </div>
+            </div>
+            {registration && <p id="password-requirements" className="muted-copy">Use at least 12 characters.</p>}
+            {error && <p role="alert" className="form-error">{error}</p>}
+            <button className="action action-primary" type="submit" disabled={pending}>{pending ? "Please wait…" : title}<ArrowRight size={17} aria-hidden="true" /></button>
+          </form>
+          <p className="auth-switch">{registration ? "Already have an account?" : "New to Rent!t?"}{" "}<Link className="text-action" href={registration ? `/sign-in${nextQuery}` : `/register${nextQuery}`}>{registration ? "Sign in" : "Create an account"}</Link></p>
+        </div>
+      </div>
     </main>
   )
 }

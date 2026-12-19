@@ -27,7 +27,7 @@ export function SignOutButton() {
 
   return (
     <div className="space-y-2">
-      <Button type="button" disabled={pending} onClick={signOut}>Sign out</Button>
+      <Button type="button" variant="outline" className="min-h-11 px-4" disabled={pending} onClick={signOut}>{pending ? "Signing out…" : "Sign out"}</Button>
       {failed && <p role="alert" className="text-sm text-destructive">Couldn’t sign out. Try again.</p>}
     </div>
   )

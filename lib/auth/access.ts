@@ -1,5 +1,6 @@
 import "server-only"
 
+import { cache } from "react"
 import { eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
@@ -13,9 +14,7 @@ export class AccessError extends Error {
   }
 }
 
-export async function getSession() {
-  return auth.api.getSession({ headers: await headers() })
-}
+export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }))
 
 export async function requireUser() {
   const session = await getSession()

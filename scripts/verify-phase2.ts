@@ -4,7 +4,8 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   administrators, bookings, categories, listings, neighborhoods, profiles, session, user,
 } from "../lib/db/schema"
-import snapshot from "../drizzle/meta/0001_snapshot.json"
+import snapshot from "../drizzle/meta/0002_snapshot.json"
+import journal from "../drizzle/meta/_journal.json"
 import { openDevelopmentDatabase } from "./database"
 
 function sessionCookie(response: Response) {
@@ -91,7 +92,7 @@ async function main() {
         (SELECT contype FROM pg_constraint WHERE conrelid = 'public.bookings'::regclass AND conname = 'bookings_no_overlap') AS exclusion,
         (SELECT count(*)::int FROM public.categories WHERE slug IN ('cars', 'motorcycles') AND NOT booking_enabled) AS disabled
     `)
-    assert(Number(migrationResult.rows[0].applied) >= 2)
+    assert(Number(migrationResult.rows[0].applied) >= journal.entries.length)
     assert.equal(migrationResult.rows[0].exclusion, "x")
     assert.equal(migrationResult.rows[0].disabled, 2)
     console.log(`Verified ${Object.keys(snapshot.tables).length} tables, ${expected.filter((item) => item.startsWith("constraint:")).length} constraints, indexes, migration ledger and booking triggers.`)

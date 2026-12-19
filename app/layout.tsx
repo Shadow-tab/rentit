@@ -1,34 +1,29 @@
-import { Geist, Geist_Mono } from "next/font/google"
-
+import type { Metadata } from "next"
+import { Plus_Jakarta_Sans } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@/lib/utils"
+import { SiteNavigation } from "@/components/site-navigation"
+import { SiteFooter } from "@/components/site-footer"
+import { getSession } from "@/lib/auth/access"
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" })
+const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" })
 
-const fontMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-})
+export const metadata: Metadata = {
+  title: { default: "Rent!t — Rent nearby. Own less.", template: "%s · Rent!t" },
+  description: "Rent equipment from your neighborhood in Islamabad and Rawalpindi.",
+}
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode
-}>) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await getSession().catch(() => null)
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn(
-        "antialiased",
-        fontMono.variable,
-        "font-sans",
-        geist.variable
-      )}
-    >
+    <html lang="en-PK" suppressHydrationWarning className={jakarta.variable}>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider defaultTheme="light">
+          <a className="skip-link" href="#main-content">Skip to content</a>
+          <SiteNavigation signedIn={Boolean(session)} />
+          <div id="main-content" tabIndex={-1} className="page-content">{children}</div>
+          <SiteFooter />
+        </ThemeProvider>
       </body>
     </html>
   )
