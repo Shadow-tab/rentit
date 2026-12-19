@@ -10,6 +10,7 @@ loadDotenv({
 
 export default defineConfig({
   dialect: "postgresql",
+  schema: "./lib/db/schema/index.ts",
   dbCredentials: {
     url: getDatabaseUrl(),
   },

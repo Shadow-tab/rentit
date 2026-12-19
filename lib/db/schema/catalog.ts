@@ -1,0 +1,68 @@
+import { sql } from "drizzle-orm"
+import { boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
+import { user } from "./auth"
+import { businesses } from "./people"
+
+export const cities = pgTable("cities", {
+  id: uuid().primaryKey().defaultRandom(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const neighborhoods = pgTable("neighborhoods", {
+  id: uuid().primaryKey().defaultRandom(),
+  cityId: uuid("city_id").notNull().references(() => cities.id),
+  slug: text().notNull(),
+  name: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique("neighborhood_city_slug_unique").on(t.cityId, t.slug)])
+
+export const categories = pgTable("categories", {
+  id: uuid().primaryKey().defaultRandom(),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  bookingEnabled: boolean("booking_enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const listings = pgTable("listings", {
+  id: uuid().primaryKey().defaultRandom(),
+  ownerId: text("owner_id").notNull().references(() => user.id),
+  businessId: uuid("business_id").references(() => businesses.id),
+  neighborhoodId: uuid("neighborhood_id").notNull().references(() => neighborhoods.id),
+  categoryId: uuid("category_id").notNull().references(() => categories.id),
+  title: text().notNull(),
+  description: text().notNull(),
+  dailyRateMinor: integer("daily_rate_minor").notNull(),
+  depositMinor: integer("deposit_minor").notNull().default(0),
+  currency: text().notNull().default("PKR"),
+  published: boolean().notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("listings_owner_idx").on(t.ownerId),
+  index("listings_business_idx").on(t.businessId),
+  index("listings_category_idx").on(t.categoryId),
+  index("listings_neighborhood_idx").on(t.neighborhoodId),
+  check("listing_amounts_valid", sql`${t.dailyRateMinor} > 0 AND ${t.depositMinor} >= 0 AND ${t.currency} = 'PKR'`),
+  check("listing_title_valid", sql`length(trim(${t.title})) BETWEEN 1 AND 160`),
+])
+
+export const listingImages = pgTable("listing_images", {
+  id: uuid().primaryKey().defaultRandom(),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  alt: text().notNull().default(""),
+  position: integer().notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("listing_image_order_unique").on(t.listingId, t.position),
+  check("listing_image_valid", sql`${t.position} >= 0 AND ${t.url} LIKE 'https://%'`),
+])
+
+export const favorites = pgTable("favorites", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique("favorite_user_listing_unique").on(t.userId, t.listingId), index("favorites_listing_idx").on(t.listingId)])

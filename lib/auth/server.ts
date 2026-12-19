@@ -1,0 +1,64 @@
+import "server-only"
+
+import { betterAuth } from "better-auth"
+import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { createAuthMiddleware, APIError } from "better-auth/api"
+import { z } from "zod"
+import { db } from "@/lib/db"
+import * as schema from "@/lib/db/schema/auth"
+
+const env = z.object({
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.url(),
+  AUTH_CLIENT_IP_HEADER: z.string().regex(/^[a-z0-9-]+$/).optional(),
+}).parse(process.env)
+
+const url = new URL(env.BETTER_AUTH_URL)
+if (
+  url.href !== `${url.origin}/` ||
+  (url.protocol !== "https:" &&
+    !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+) {
+  throw new Error("BETTER_AUTH_URL must be an HTTPS origin or a loopback HTTP origin.")
+}
+
+const credentials = z.object({
+  email: z.email().max(254),
+  password: z.string().min(12).max(128),
+})
+const registration = credentials.extend({ name: z.string().trim().min(1).max(100) })
+
+export const auth = betterAuth({
+  appName: "Rent!t",
+  baseURL: url.origin,
+  secret: env.BETTER_AUTH_SECRET,
+  trustedOrigins: [url.origin],
+  database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
+  emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
+  session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
+  advanced: {
+    useSecureCookies: url.protocol === "https:",
+    defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
+    ipAddress: { ipAddressHeaders: env.AUTH_CLIENT_IP_HEADER ? [env.AUTH_CLIENT_IP_HEADER] : [] },
+  },
+  logger: { disabled: true },
+  rateLimit: {
+    enabled: true,
+    storage: "database",
+    window: 60,
+    max: 100,
+    customRules: {
+      "/sign-in/email": { window: 60, max: 8 },
+      "/sign-up/email": { window: 60, max: 5 },
+    },
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      const validator = ctx.path === "/sign-up/email" ? registration :
+        ctx.path === "/sign-in/email" ? credentials : null
+      if (validator && !validator.safeParse(ctx.body).success) {
+        throw new APIError("BAD_REQUEST", { message: "Check the email, name and password requirements." })
+      }
+    }),
+  },
+})
