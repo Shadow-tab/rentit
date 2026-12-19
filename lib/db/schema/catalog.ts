@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
+import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
 import { user } from "./auth"
 import { businesses } from "./people"
 
@@ -26,6 +26,15 @@ export const categories = pgTable("categories", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const listingState = pgEnum("listing_state", ["PUBLISHED", "PAUSED", "ARCHIVED"])
+
+export const listingDrafts = pgTable("listing_drafts", {
+  id: uuid().primaryKey().defaultRandom(),
+  ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  data: jsonb().$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("listing_draft_owner_idx").on(t.ownerId)])
+
 export const listings = pgTable("listings", {
   id: uuid().primaryKey().defaultRandom(),
   ownerId: text("owner_id").notNull().references(() => user.id),
@@ -40,6 +49,10 @@ export const listings = pgTable("listings", {
   dailyRateMinor: integer("daily_rate_minor").notNull(),
   depositMinor: integer("deposit_minor").notNull().default(0),
   currency: text().notNull().default("PKR"),
+  state: listingState(),
+  accessories: text().notNull().default(""),
+  fulfillment: text().notNull().default("PICKUP"),
+  rentalRules: text("rental_rules").notNull().default(""),
   published: boolean().notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -48,6 +61,8 @@ export const listings = pgTable("listings", {
   index("listings_business_idx").on(t.businessId),
   index("listings_category_idx").on(t.categoryId),
   index("listings_neighborhood_idx").on(t.neighborhoodId),
+  check("listing_state_visible", sql`${t.state} IS NULL OR ${t.published} = (${t.state} = 'PUBLISHED')`),
+  check("listing_fulfillment_valid", sql`${t.fulfillment} IN ('PICKUP', 'DELIVERY', 'BOTH')`),
   check("listing_amounts_valid", sql`${t.dailyRateMinor} > 0 AND ${t.depositMinor} >= 0 AND ${t.currency} = 'PKR'`),
   check("listing_condition_valid", sql`${t.condition} IN ('Like new', 'Good', 'Fair')`),
   check("listing_public_owner_name_valid", sql`length(trim(${t.publicOwnerName})) BETWEEN 1 AND 80`),
@@ -71,3 +86,13 @@ export const favorites = pgTable("favorites", {
   listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [unique("favorite_user_listing_unique").on(t.userId, t.listingId), index("favorites_listing_idx").on(t.listingId)])
+
+export const listingBlocks = pgTable("listing_blocks", {
+  id: uuid().primaryKey().defaultRandom(),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+}, (t) => [
+  index("listing_blocks_listing_idx").on(t.listingId, t.startDate),
+  check("listing_blocks_dates", sql`isfinite(${t.startDate}) AND isfinite(${t.endDate}) AND ${t.endDate} > ${t.startDate}`),
+])
