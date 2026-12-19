@@ -34,6 +34,9 @@ export const listings = pgTable("listings", {
   categoryId: uuid("category_id").notNull().references(() => categories.id),
   title: text().notNull(),
   description: text().notNull(),
+  condition: text(),
+  publicOwnerName: text("public_owner_name"),
+  demonstration: boolean().notNull().default(false),
   dailyRateMinor: integer("daily_rate_minor").notNull(),
   depositMinor: integer("deposit_minor").notNull().default(0),
   currency: text().notNull().default("PKR"),
@@ -46,6 +49,8 @@ export const listings = pgTable("listings", {
   index("listings_category_idx").on(t.categoryId),
   index("listings_neighborhood_idx").on(t.neighborhoodId),
   check("listing_amounts_valid", sql`${t.dailyRateMinor} > 0 AND ${t.depositMinor} >= 0 AND ${t.currency} = 'PKR'`),
+  check("listing_condition_valid", sql`${t.condition} IN ('Like new', 'Good', 'Fair')`),
+  check("listing_public_owner_name_valid", sql`length(trim(${t.publicOwnerName})) BETWEEN 1 AND 80`),
   check("listing_title_valid", sql`length(trim(${t.title})) BETWEEN 1 AND 160`),
 ])
 
