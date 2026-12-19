@@ -16,7 +16,7 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
   const item = await getPublicListing(id, session?.user.id, query.preview === "1")
   if (!item) notFound()
   const today = todayInKarachi()
-  const isBookable = item.bookingEnabled && !item.demonstration && !item.owner.owned
+  const isBookable = item.bookingEnabled && !item.demonstration && !item.owner.owned && item.depositMinor > 0
 
   return (
     <main className="shell inner-page">
@@ -29,6 +29,7 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
             <p className="detail-category">{item.category}{item.demonstration ? " · Demo listing" : ""}</p>
             <h1>{item.title}</h1>
             <p className="listing-location"><MapPin size={18} aria-hidden="true" /> {item.neighborhood}, {item.city}</p>
+            {isBookable && <a href="#rental-checkout" className="action action-outline mt-3 md:hidden">Choose rental dates</a>}
           </header>
           <div className="gallery-wrapper"><Gallery title={item.title} photos={item.photos} />{item.published && <FavoriteButton id={item.id} initialSaved={item.saved} signedIn={Boolean(session)} name={item.title} />}</div>
           {!item.demonstration && item.photos.some(({ url }) => url.startsWith("https://rentit-demo.invalid/equipment/")) && <p className="muted-copy">This gallery includes demonstration photography.</p>}
@@ -37,12 +38,12 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
             <p>{item.demonstration ? "Illustrative equipment and imagery for exploring Rent!t." : item.owner.business ? "Business owner" : "Individual owner"} · {item.city}</p></div></section>
         </div>
         <aside className="detail-aside" aria-label="Rental information">
-          <section className="panel booking-panel">
+          <section className="panel booking-panel" id="rental-checkout">
             <h2>{rupees(item.dailyRateMinor)} <span>/ day</span></h2>
             <p className="muted-copy">Security deposit · {rupees(item.depositMinor)}</p>
-            {isBookable && session ? <BookingForm id={item.id} rate={item.dailyRateMinor} deposit={item.depositMinor} today={today} blocked={item.blocked} />
+            {isBookable && session ? <BookingForm id={item.id} today={today} blocked={item.blocked} />
               : isBookable ? <Link className="action action-primary" href={`/sign-in?next=/listings/${item.id}`}>Sign in to request rental</Link>
-              : <p className="availability-message">{item.demonstration ? "Demo item · unavailable to book" : item.owner.owned ? "This is your listing." : "This category is coming soon."}</p>}
+              : <p className="availability-message">{item.demonstration ? "Demo item · unavailable to book" : item.owner.owned ? "This is your listing." : !item.bookingEnabled ? "This category is coming soon." : "The owner needs to set a refundable deposit."}</p>}
           </section>
           {!item.demonstration && item.bookingEnabled && <section className="panel policy-panel">
             <h2><CalendarDays size={19} aria-hidden="true" /> Availability</h2>

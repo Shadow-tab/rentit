@@ -18,7 +18,11 @@ const links = [
 export function SiteNavigation({ signedIn }: { signedIn: boolean }) {
   const pathname = usePathname()
   const { resolvedTheme, setTheme } = useTheme()
-  const current = (href: string) => (href === "/" ? pathname === href : pathname.startsWith(href))
+  const current = (href: string) => {
+    if (pathname === href) return true
+    if (href === "/explore" && pathname.startsWith("/listings/")) return true
+    return href !== "/" && pathname.startsWith(`${href}/`)
+  }
   return (
     <>
       <header className="site-header">

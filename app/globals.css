@@ -375,3 +375,11 @@
   .owner-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
   .owner-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.checkout-quote { padding: .75rem; border: 1px solid var(--border); background: var(--card); border-radius: .65rem; }
+.rental-totals { display: grid; gap: .35rem; font-size: .85rem; }
+.rental-totals div { display: flex; justify-content: space-between; gap: .65rem; padding-block: .4rem; border-bottom: 1px solid var(--border); }
+.rental-totals dd { text-align: right; font-weight: 750; white-space: nowrap; }
+.rental-totals div:nth-last-child(-n+2) { font-weight: 800; color: var(--primary); }
+
+#rental-checkout { scroll-margin-top: 84px; }

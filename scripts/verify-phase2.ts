@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import { randomBytes, randomUUID } from "node:crypto"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import {
-  administrators, bookings, categories, listings, neighborhoods, profiles, session, user,
+  administrators, auditLogs, bookings, categories, depositRecords, listings, neighborhoods, profiles, rentalActions, session, user,
 } from "../lib/db/schema"
-import snapshot from "../drizzle/meta/0003_snapshot.json"
+import snapshot from "../drizzle/meta/0005_snapshot.json"
 import journal from "../drizzle/meta/_journal.json"
 import { openDevelopmentDatabase } from "./database"
 
@@ -63,7 +63,7 @@ async function main() {
       UNION ALL SELECT 'index', i.relname FROM pg_index p JOIN pg_class i ON i.oid = p.indexrelid
         WHERE i.relnamespace = 'public'::regnamespace AND p.indisvalid
       UNION ALL SELECT 'trigger', tgname FROM pg_trigger
-        WHERE tgrelid IN ('public.auth_user'::regclass, 'public.bookings'::regclass)
+        WHERE tgrelid IN ('public.auth_user'::regclass, 'public.bookings'::regclass, 'public.booking_events'::regclass, 'public.rental_terms'::regclass, 'public.rental_actions'::regclass)
           AND tgenabled IN ('O', 'A')
       UNION ALL SELECT 'extension', extname FROM pg_extension
       UNION ALL SELECT 'enum', typname FROM pg_type
@@ -72,7 +72,8 @@ async function main() {
     const actual = new Set(inventory.rows.map(({ kind, name }) => `${kind}:${name}`))
     const expected = [
       "constraint:bookings_no_overlap", "constraint:listing_business_matches_owner",
-      "trigger:auth_user_create_profile", "trigger:bookings_guard", "trigger:bookings_owner_availability", "extension:btree_gist",
+      "trigger:auth_user_create_profile", "trigger:bookings_guard", "trigger:bookings_owner_availability",
+      "trigger:booking_events_immutable", "trigger:rental_actions_immutable", "trigger:rental_terms_immutable", "trigger:bookings_workflow_rules", "extension:btree_gist",
       ...Object.values(snapshot.enums).map(({ name }) => `enum:${name}`),
     ]
     for (const table of Object.values(snapshot.tables)) {
@@ -165,7 +166,7 @@ async function main() {
     }
 
     async function createBooking(cookie: string, dates = rental) {
-      const response = await request("/api/bookings", { body: dates, cookie })
+      const response = await request("/api/bookings", { body: { ...dates, method: "SIMULATED" }, cookie })
       assert.equal(response.status, 201)
       return String((await response.json()).id)
     }
@@ -195,19 +196,84 @@ async function main() {
     assert.equal((await transition(adjacent, owner.cookie, { status: "ACCEPTED" })).status, 200)
     await assert.rejects(db.update(bookings).set({ dailyRateMinor: 99999 }).where(eq(bookings.id, accepted)), hasCode("23514"))
 
-    stage = "booking lifecycle"
-    for (const body of [
-      { status: "DEPOSIT_RECORDED", method: "SIMULATED" },
-      { status: "PICKED_UP" },
-      { status: "RETURNED" },
-    ]) assert.equal((await transition(accepted, owner.cookie, body)).status, 200)
-    assert.equal((await transition(accepted, acceptedRenter.cookie, { status: "COMPLETED" })).status, 200)
-    console.log("Concurrent overlap, adjacent dates, immutable snapshots and full booking lifecycle verified.")
+    stage = "server pricing and duplicate request"
+    assert.equal((await request("/api/bookings", { cookie: owner.cookie, body: rental })).status, 403)
+    assert.equal((await request("/api/bookings", { cookie: renter.cookie, body: { ...rental, depositMinor: 1 } })).status, 400)
+    const repeated = await createBooking(acceptedRenter.cookie)
+    assert.equal(repeated, accepted)
+    assert.equal((await request("/api/bookings", { cookie: renter.cookie, body: {
+      ...rental, startDate: "2035-03-02", endDate: "2035-03-03",
+    } })).status, 409)
+    await db.update(listings).set({ published: false }).where(eq(listings.id, listingId))
+    assert.equal((await request("/api/bookings", { cookie: renter.cookie, body: {
+      ...rental, startDate: "2035-03-07", endDate: "2035-03-08",
+    } })).status, 404)
+    await db.update(listings).set({ published: true }).where(eq(listings.id, listingId))
+
+    stage = "simulated lifecycle, duplicate events, and dispute hold"
+    const workflow = (id: string, cookie: string, body: unknown) =>
+      request(`/api/bookings/${id}/workflow`, { cookie, body })
+    const pickup = { action: "PICKUP_ACK", condition: true, accessories: true, damage: "" }
+    const returned = { ...pickup, action: "RETURN_ACK" }
+    assert.equal((await workflow(accepted, owner.cookie, pickup)).status, 409)
+    await assert.rejects(db.update(bookings).set({ status: "COMPLETED" }).where(eq(bookings.id, accepted)), hasCode("23514"))
+    for (const cookie of [owner.cookie, acceptedRenter.cookie]) {
+      assert.equal((await workflow(accepted, cookie, { action: "DEPOSIT_ACK" })).status, 200)
+      assert.equal((await workflow(accepted, cookie, { action: "DEPOSIT_ACK" })).status, 409)
+    }
+    assert.equal((await workflow(accepted, owner.cookie, pickup)).status, 409)
+    for (const cookie of [owner.cookie, acceptedRenter.cookie]) {
+      assert.equal((await request("/api/bookings/verification", { cookie, body: { synthetic: true } })).status, 200)
+    }
+    for (const [body, finalStatus] of [[pickup, "PICKED_UP"], [returned, "RETURNED"], [{ action: "RELEASE_ACK" }, "COMPLETED"]] as const) {
+      assert.equal((await workflow(accepted, owner.cookie, body)).status, 200)
+      const secondAck = await workflow(accepted, acceptedRenter.cookie, body)
+      assert.equal(secondAck.status, 200)
+      assert.equal((await secondAck.json()).status, finalStatus)
+    }
+    for (const cookie of [owner.cookie, renter.cookie]) assert.equal((await workflow(adjacent, cookie, { action: "DEPOSIT_ACK" })).status, 200)
+    assert.equal((await transition(adjacent, renter.cookie, { status: "DISPUTED", reason: "Temporary test deposit issue" })).status, 200)
+    for (const cookie of [owner.cookie, renter.cookie]) {
+      assert.equal((await workflow(adjacent, cookie, { action: "RELEASE_ACK" })).status, 409)
+      assert.equal((await request(`/api/bookings/${adjacent}/resolution`, {
+        cookie, body: { status: "CANCELLED", reason: "Temporary unauthorized test decision" },
+      })).status, 403)
+    }
+    await db.insert(administrators).values({ userId: outsider.id })
+    const decision = await request(`/api/bookings/${adjacent}/resolution`, {
+      cookie: outsider.cookie, body: { status: "CANCELLED", reason: "Synthetic test resolution before pickup" },
+    })
+    assert.equal(decision.status, 200)
+    assert.equal((await decision.json()).status, "CANCELLED")
+    assert.equal((await db.select().from(rentalActions).where(and(
+      eq(rentalActions.bookingId, adjacent), eq(rentalActions.kind, "DEPOSIT_RELEASED"),
+    ))).length, 1)
+    const direct = { listingId, startDate: "2035-03-07", endDate: "2035-03-09" }
+    const directQuote = await request("/api/bookings/quote", { cookie: renter.cookie, body: direct })
+    assert.equal(directQuote.status, 200)
+    assert.equal((await directQuote.json()).fee, 0)
+    const directRequest = await request("/api/bookings", { cookie: renter.cookie, body: direct })
+    assert.equal(directRequest.status, 201)
+    const directId = String((await directRequest.json()).id)
+    assert.equal((await transition(directId, owner.cookie, { status: "ACCEPTED" })).status, 200)
+    assert.equal((await workflow(directId, renter.cookie, { action: "DEPOSIT_ACK" })).status, 200)
+    assert.equal((await db.select().from(depositRecords).where(eq(depositRecords.bookingId, directId))).length, 0)
+    assert.equal((await transition(directId, owner.cookie, { status: "CANCELLED" })).status, 409)
+    await assert.rejects(db.update(bookings).set({ status: "CANCELLED" }).where(eq(bookings.id, directId)), hasCode("23514"))
+    assert.equal((await workflow(directId, owner.cookie, { action: "DEPOSIT_ACK" })).status, 200)
+    const [directRecord] = await db.select().from(depositRecords).where(eq(depositRecords.bookingId, directId))
+    assert.equal(directRecord.method, "DIRECT_ARRANGEMENT")
+    const rejected = await createBooking(renter.cookie, { ...rental, startDate: "2035-03-10", endDate: "2035-03-11" })
+    assert.equal((await transition(rejected, renter.cookie, { status: "REJECTED" })).status, 403)
+    assert.equal((await transition(rejected, owner.cookie, { status: "REJECTED" })).status, 200)
+    const cancelled = await createBooking(renter.cookie, { ...rental, startDate: "2035-03-11", endDate: "2035-03-12" })
+    assert.equal((await transition(cancelled, renter.cookie, { status: "CANCELLED" })).status, 200)
+    console.log("Concurrent overlap, self-booking, unpublished inventory, tampered price, duplicate requests and events, simulated lifecycle, direct acknowledgements, rejection, cancellation, and authorized dispute resolution verified.")
   } catch (error) {
     const statuses = error instanceof assert.AssertionError &&
       typeof error.actual === "number" && typeof error.expected === "number"
       ? ` (received ${error.actual}, expected ${error.expected})` : ""
-    console.error(`Phase 2 verification failed during ${stage}${statuses}.`)
+    console.error(`Rental verification failed during ${stage}${statuses}.`)
     process.exitCode = 1
   } finally {
     try {
@@ -215,6 +281,8 @@ async function main() {
         await tx.delete(bookings).where(inArray(bookings.listingId, fixtureIds))
         await tx.delete(listings).where(and(inArray(listings.id, fixtureIds), eq(listings.title, "Temporary test asset")))
         const fixtureEmails = ["renter", "owner", "outsider"].map(emailFor)
+        const fixtureUsers = await tx.select({ id: user.id }).from(user).where(inArray(user.email, fixtureEmails))
+        if (fixtureUsers.length) await tx.delete(auditLogs).where(inArray(auditLogs.actorId, fixtureUsers.map(({ id }) => id)))
         await tx.delete(user).where(inArray(user.email, fixtureEmails))
         assert.equal((await tx.select({ id: listings.id }).from(listings).where(inArray(listings.id, fixtureIds))).length, 0)
         assert.equal((await tx.select({ id: user.id }).from(user).where(inArray(user.email, fixtureEmails))).length, 0)
