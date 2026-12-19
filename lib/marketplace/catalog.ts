@@ -1,8 +1,8 @@
 import "server-only"
 
-import { and, asc, desc, eq, gte, lte, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, lte, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
-import { bookings, businesses, categories, cities, listingImages, listings, neighborhoods } from "@/lib/db/schema"
+import { bookings, businesses, categories, cities, listingBlocks, listingImages, listings, neighborhoods } from "@/lib/db/schema"
 import { readFilters } from "./filters"
 
 const pageSize = 12
@@ -11,6 +11,10 @@ const projection = {
   title: listings.title,
   description: listings.description,
   condition: listings.condition,
+  accessories: listings.accessories,
+  fulfillment: listings.fulfillment,
+  rentalRules: listings.rentalRules,
+  published: listings.published,
   dailyRateMinor: listings.dailyRateMinor,
   depositMinor: listings.depositMinor,
   demonstration: listings.demonstration,
@@ -62,7 +66,7 @@ export async function listPublicListings(
 
 export async function getCatalogOptions() {
   const [places, groups] = await Promise.all([
-    db.select({ id: neighborhoods.id, slug: neighborhoods.slug, name: neighborhoods.name, city: cities.name, citySlug: cities.slug })
+    db.select({ id: neighborhoods.id, cityId: cities.id, slug: neighborhoods.slug, name: neighborhoods.name, city: cities.name, citySlug: cities.slug })
       .from(neighborhoods).innerJoin(cities, eq(cities.id, neighborhoods.cityId))
       .orderBy(asc(cities.name), asc(neighborhoods.name)).limit(250),
     db.select({ id: categories.id, slug: categories.slug, name: categories.name, enabled: categories.bookingEnabled })
@@ -73,12 +77,12 @@ export async function getCatalogOptions() {
 
 export type CatalogOptions = Awaited<ReturnType<typeof getCatalogOptions>>
 
-export async function getPublicListing(id: string, viewerId?: string) {
+export async function getPublicListing(id: string, viewerId?: string, preview = false) {
   const [item] = await publicCatalog(viewerId)
-    .where(and(eq(listings.id, id), eq(listings.published, true))).limit(1)
+    .where(and(eq(listings.id, id), preview && viewerId ? eq(listings.ownerId, viewerId) : eq(listings.published, true))).limit(1)
   if (!item) return null
 
-  const [photos, blocked, owners] = await Promise.all([
+  const [photos, blocked, owners, ownerBlocks] = await Promise.all([
     db.select({ url: listingImages.url, alt: listingImages.alt }).from(listingImages)
       .where(eq(listingImages.listingId, id)).orderBy(asc(listingImages.position)).limit(12),
     db.select({ start: bookings.startDate, end: bookings.endDate }).from(bookings)
@@ -87,10 +91,26 @@ export async function getPublicListing(id: string, viewerId?: string) {
       .orderBy(asc(bookings.startDate)).limit(30),
     db.select({
       display: sql<string>`coalesce(${businesses.name}, ${listings.publicOwnerName}, 'Individual owner')`,
+      slug: businesses.slug,
       business: sql<boolean>`${businesses.id} is not null`,
       owned: viewerId ? sql<boolean>`${listings.ownerId} = ${viewerId}` : sql<boolean>`false`,
     }).from(listings).leftJoin(businesses, eq(listings.businessId, businesses.id))
       .where(eq(listings.id, id)).limit(1),
+    db.select({ start: listingBlocks.startDate, end: listingBlocks.endDate }).from(listingBlocks)
+      .where(and(eq(listingBlocks.listingId, id), gt(listingBlocks.endDate, sql`current_date`)))
+      .orderBy(asc(listingBlocks.startDate)).limit(50),
   ])
-  return { ...item, photos, blocked, owner: owners[0] }
+  return { ...item, photos, blocked: [...blocked, ...ownerBlocks].sort((a, b) => a.start.localeCompare(b.start)), owner: owners[0] }
+}
+
+export async function getStorefront(slug: string, viewerId?: string) {
+  const [profile] = await db.select({ id: businesses.id, name: businesses.name,
+    description: businesses.description, category: businesses.category,
+    neighborhood: neighborhoods.name, city: cities.name,
+  }).from(businesses).leftJoin(neighborhoods, eq(neighborhoods.id, businesses.neighborhoodId))
+    .leftJoin(cities, eq(cities.id, neighborhoods.cityId)).where(eq(businesses.slug, slug)).limit(1)
+  if (!profile) return null
+  const items = await publicCatalog(viewerId).where(and(eq(listings.businessId, profile.id), eq(listings.published, true)))
+    .orderBy(desc(listings.createdAt)).limit(48)
+  return { profile, items }
 }

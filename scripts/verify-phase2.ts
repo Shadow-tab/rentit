@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   administrators, bookings, categories, listings, neighborhoods, profiles, session, user,
 } from "../lib/db/schema"
-import snapshot from "../drizzle/meta/0002_snapshot.json"
+import snapshot from "../drizzle/meta/0003_snapshot.json"
 import journal from "../drizzle/meta/_journal.json"
 import { openDevelopmentDatabase } from "./database"
 
@@ -72,7 +72,7 @@ async function main() {
     const actual = new Set(inventory.rows.map(({ kind, name }) => `${kind}:${name}`))
     const expected = [
       "constraint:bookings_no_overlap", "constraint:listing_business_matches_owner",
-      "trigger:auth_user_create_profile", "trigger:bookings_guard", "extension:btree_gist",
+      "trigger:auth_user_create_profile", "trigger:bookings_guard", "trigger:bookings_owner_availability", "extension:btree_gist",
       ...Object.values(snapshot.enums).map(({ name }) => `enum:${name}`),
     ]
     for (const table of Object.values(snapshot.tables)) {

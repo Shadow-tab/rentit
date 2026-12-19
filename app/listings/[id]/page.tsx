@@ -13,7 +13,7 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
   const { id } = await params
   if (!z.uuid().safeParse(id).success) notFound()
   const [session, query] = await Promise.all([getSession(), searchParams])
-  const item = await getPublicListing(id, session?.user.id)
+  const item = await getPublicListing(id, session?.user.id, query.preview === "1")
   if (!item) notFound()
   const today = todayInKarachi()
   const isBookable = item.bookingEnabled && !item.demonstration && !item.owner.owned
@@ -22,6 +22,7 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
     <main className="shell inner-page">
       <Link href="/explore" className="text-action back-link"><ArrowLeft size={17} aria-hidden="true" /> Explore rentals</Link>
       {query.published === "1" && item.owner.owned && <p className="success-banner" role="status">Your item is published.</p>}
+      {!item.published && <p className="success-banner" role="status">Owner preview · this listing is hidden from the marketplace.</p>}
       <div className="detail-layout">
         <div className="detail-main">
           <header className="page-heading">
@@ -29,9 +30,10 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
             <h1>{item.title}</h1>
             <p className="listing-location"><MapPin size={18} aria-hidden="true" /> {item.neighborhood}, {item.city}</p>
           </header>
-          <div className="gallery-wrapper"><Gallery title={item.title} photos={item.photos} /><FavoriteButton id={item.id} initialSaved={item.saved} signedIn={Boolean(session)} name={item.title} /></div>
-          <section className="panel detail-about"><h2>About this item</h2><p className="item-description">{item.description}</p><dl><dt>Condition</dt><dd>{item.condition ?? "Ask the owner"}</dd></dl></section>
-          <section className="panel owner-card"><UserRound aria-hidden="true" /><div><h2>{item.demonstration ? "Demonstration inventory" : item.owner.display}</h2>
+          <div className="gallery-wrapper"><Gallery title={item.title} photos={item.photos} />{item.published && <FavoriteButton id={item.id} initialSaved={item.saved} signedIn={Boolean(session)} name={item.title} />}</div>
+          {!item.demonstration && item.photos.some(({ url }) => url.startsWith("https://rentit-demo.invalid/equipment/")) && <p className="muted-copy">This gallery includes demonstration photography.</p>}
+          <section className="panel detail-about"><h2>About this item</h2><p className="item-description">{item.description}</p><dl><dt>Condition</dt><dd>{item.condition ?? "Ask the owner"}</dd><dt>Pickup or delivery</dt><dd>{item.fulfillment === "BOTH" ? "Pickup or delivery" : item.fulfillment === "DELIVERY" ? "Delivery by arrangement" : "Pickup"}</dd></dl>{item.accessories && <p className="item-description">Included: {item.accessories}</p>}</section>
+          <section className="panel owner-card"><UserRound aria-hidden="true" /><div><h2>{item.demonstration ? "Demonstration inventory" : item.owner.slug ? <Link className="text-action" href={`/business/${item.owner.slug}`}>{item.owner.display}</Link> : item.owner.display}</h2>
             <p>{item.demonstration ? "Illustrative equipment and imagery for exploring Rent!t." : item.owner.business ? "Business owner" : "Individual owner"} · {item.city}</p></div></section>
         </div>
         <aside className="detail-aside" aria-label="Rental information">
@@ -49,7 +51,7 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
           </section>}
           <section className="panel policy-panel">
             <h2><ShieldCheck size={20} aria-hidden="true" /> Rental policies</h2>
-            <ul><li>Agree on pickup and return with the owner.</li><li>Return the item in the condition received.</li><li>Arrange any deposit directly. Rent!t doesn’t collect payments.</li></ul>
+            {item.rentalRules && <p className="item-description">{item.rentalRules}</p>}<ul><li>Agree on pickup and return with the owner.</li><li>Return the item in the condition received.</li><li>Arrange any deposit directly. Rent!t doesn’t collect payments.</li></ul>
           </section>
         </aside>
       </div>

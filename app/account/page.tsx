@@ -18,7 +18,7 @@ export default async function AccountPage() {
       <div className="profile-links">
         <Link href="/bookings" className="panel"><CalendarDays aria-hidden="true" /><span>Your bookings</span></Link>
         <Link href="/favorites" className="panel"><Heart aria-hidden="true" /><span>Saved rentals</span></Link>
-        <Link href="/list" className="panel"><Plus aria-hidden="true" /><span>List an item</span></Link>
+        <Link href="/owner" className="panel"><Plus aria-hidden="true" /><span>Owner dashboard</span></Link>
       </div>
     </main>
   )

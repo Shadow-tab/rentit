@@ -1,18 +1,10 @@
-import { ZodError } from "zod"
-import { AccessError } from "@/lib/auth/access"
-import { isMarketplaceOrigin } from "@/lib/marketplace/http"
-import { ListingUnavailable, publishListing } from "@/lib/marketplace/manage-listings"
+import { z } from "zod"
+import { saveDraft, saveListing } from "@/lib/marketplace/owner"
+import { ownerResponse } from "@/lib/marketplace/owner-http"
 
-export async function POST(request: Request) {
-  if (!isMarketplaceOrigin(request)) return Response.json({ error: "Access denied." }, { status: 403 })
-  try {
-    return Response.json(await publishListing(await request.json()), { status: 201 })
-  } catch (error) {
-    if (error instanceof AccessError) return Response.json({ error: error.message }, { status: error.status })
-    if (error instanceof ZodError || error instanceof SyntaxError) {
-      return Response.json({ error: "Check the item details, price and optional HTTPS photo link." }, { status: 400 })
-    }
-    if (error instanceof ListingUnavailable) return Response.json({ error: "Choose an available category and neighborhood." }, { status: 400 })
-    return Response.json({ error: "Couldn’t publish the listing. Try again." }, { status: 500 })
-  }
+export function POST(request: Request) {
+  return ownerResponse(request, async () => {
+    const { intent, data } = z.strictObject({ intent: z.enum(["draft", "publish"]), data: z.unknown() }).parse(await request.json())
+    return intent === "draft" ? saveDraft(data) : saveListing(data)
+  }, 201)
 }

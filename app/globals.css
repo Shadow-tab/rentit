@@ -349,3 +349,29 @@
   .loader-tools { display: none; }
   .loader-mark, .skeleton { animation: none; }
 }
+
+.owner-heading, .owner-actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.owner-heading { justify-content: space-between; }
+.owner-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.owner-stats dt { font-weight: 700; font-size: .87rem; }
+.owner-stats dd { font-size: 1.35rem; color: var(--primary); font-weight: 800; overflow-wrap: anywhere; }
+.owner-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.owner-controls { display: grid; gap: .75rem; min-width: 0; }
+.owner-controls h2 { font-size: 1.25rem; }
+.owner-controls details { border: 1px solid var(--border); padding: .75rem; border-radius: .7rem; }
+.owner-controls details[open] summary { margin-bottom: .75rem; }
+.owner-controls summary { cursor: pointer; font-weight: 700; }
+.owner-controls details form { margin-top: .6rem; }
+.owner-steps { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
+.owner-steps li { min-width: 0; border-bottom: 2px solid var(--border); padding: .45rem .25rem; font-size: .72rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.owner-steps [aria-current] { border-color: var(--primary); color: var(--primary); font-weight: 800; }
+.owner-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: .45rem; margin-top: .6rem; }
+.owner-photos label { padding: .35rem; border: 1px solid var(--border); border-radius: .65rem; display: grid; gap: .25rem; font-size: .75rem; cursor: pointer; text-transform: capitalize; }
+.owner-photos img, .owner-preview img { border-radius: .45rem; }
+.owner-photos input { accent-color: var(--primary); }
+.owner-preview { display: grid; gap: .55rem; overflow-wrap: anywhere; }
+.owner-rows li { border-bottom: 1px solid var(--border); padding-block: .5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; font-size: .85rem; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .owner-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .owner-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
