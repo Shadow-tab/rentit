@@ -76,3 +76,9 @@ verification commands.
 Open `/owner` from your account to manage equipment, drafts, business storefronts,
 availability, and rental requests. See the [owner marketplace guide](docs/owner-marketplace.md)
 for migration, photo storage and verification details.
+
+## Rental checkout
+
+Rent!t supports server-priced requests, demo deposit commitments, and independent
+pickup and return checklists. See the [digital rental workflow](docs/rental-workflow.md)
+for the deposit modes, private photos, administrator decisions, and verification.
