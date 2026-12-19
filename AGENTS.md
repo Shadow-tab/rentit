@@ -15,3 +15,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Rent!t database and authentication
+
+- Use the existing development Neon database and version-controlled Drizzle migrations.
+- Review generated and custom SQL before running migrations. Keep the booking exclusion constraint and snapshot trigger covered by the integration check.
+- Keep Better Auth and database access server-only. Authenticate and authorize independently at every private data entry point.
+- Keep all credentials in ignored environment files. Never include user or account data in diagnostic output.
+- Run development database commands only against the approved development database. See [the architecture guide](docs/architecture.md).

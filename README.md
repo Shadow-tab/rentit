@@ -4,17 +4,33 @@ Pakistan-first rental marketplace for everyday equipment and businesses.
 
 ## Development
 
-Install dependencies and start the development server:
+Install dependencies and create a local environment file if one does not already exist.
 
 ```bash
-npm install
-cp .env.example .env.local
+npm ci
+(umask 077; test -e .env.local || cp .env.example .env.local)
+chmod 600 .env.local
+```
+
+Set `DATABASE_URL` to the existing Rent!t development Neon connection string.
+Use `http://localhost:3000` for `BETTER_AUTH_URL`. Generate the auth secret
+directly into the ignored file.
+
+```bash
+node --input-type=module -e 'import { randomBytes } from "node:crypto"; import { appendFileSync, readFileSync } from "node:fs"; import { parse } from "dotenv"; const path = ".env.local"; if (!parse(readFileSync(path)).BETTER_AUTH_SECRET) appendFileSync(path, "\nBETTER_AUTH_SECRET=" + randomBytes(32).toString("hex") + "\n")'
+```
+
+Review the migrations and use the following commands only for the confirmed Rent!t development target.
+
+```bash
+npm run db:check
+RENTIT_CONFIRM_DEV_DB=yes npm run db:migrate
+RENTIT_CONFIRM_DEV_DB=yes npm run db:seed
 npm run dev
 ```
 
-Set `DATABASE_URL` in `.env.local` to the Neon PostgreSQL connection string.
-Keep local environment files private; only `.env.example` with placeholders
-belongs in Git.
+Visit `/register` or `/sign-in`. The signed-in account page is at `/account`.
+Read the [architecture guide](docs/architecture.md) for booking rules, operational permissions, and integration verification.
 
 Run the production build and quality checks:
 
