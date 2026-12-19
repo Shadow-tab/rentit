@@ -70,3 +70,9 @@ Visit `/explore` to search equipment, `/list` to publish a listing, and
 labeled demonstration items across nine equipment categories. Read the
 [marketplace guide](docs/marketplace.md) for the migration, design assets, and
 verification commands.
+
+## Owner marketplace
+
+Open `/owner` from your account to manage equipment, drafts, business storefronts,
+availability, and rental requests. See the [owner marketplace guide](docs/owner-marketplace.md)
+for migration, photo storage and verification details.
