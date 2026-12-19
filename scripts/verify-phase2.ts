@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { randomBytes, randomUUID } from "node:crypto"
-import { and, eq, inArray, like, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import {
-  administrators, bookings, categories, listings, neighborhoods, profiles, user,
+  administrators, bookings, categories, listings, neighborhoods, profiles, session, user,
 } from "../lib/db/schema"
+import snapshot from "../drizzle/meta/0001_snapshot.json"
 import { openDevelopmentDatabase } from "./database"
 
 function sessionCookie(response: Response) {
@@ -17,7 +18,12 @@ async function main() {
   let stage = "verify development configuration"
   const prefix = `phase2-${randomUUID()}`
   const listingId = randomUUID()
-  const disabledListingId = randomUUID()
+  const disabledListings = [
+    { slug: "motorcycles", id: randomUUID() },
+    { slug: "cars", id: randomUUID() },
+  ]
+  const fixtureIds = [listingId, ...disabledListings.map(({ id }) => id)]
+  const emailFor = (label: string) => `${prefix}-${label}@example.invalid`
   const origin = process.env.BETTER_AUTH_URL
   const password = randomBytes(24).toString("base64url")
 
@@ -36,7 +42,7 @@ async function main() {
   }
 
   async function register(label: string, extra = {}) {
-    const email = `${prefix}-${label}@example.invalid`
+    const email = emailFor(label)
     const response = await request("/api/auth/sign-up/email", {
       body: { name: "Temporary Rent!t test", email, password, ...extra },
     })
@@ -49,6 +55,36 @@ async function main() {
   try {
     assert(origin && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname))
     stage = "migration inventory"
+    const inventory = await db.execute(sql`
+      SELECT 'table' AS kind, tablename AS name FROM pg_tables WHERE schemaname = 'public'
+      UNION ALL SELECT 'constraint', conname FROM pg_constraint
+        WHERE connamespace = 'public'::regnamespace AND convalidated
+      UNION ALL SELECT 'index', i.relname FROM pg_index p JOIN pg_class i ON i.oid = p.indexrelid
+        WHERE i.relnamespace = 'public'::regnamespace AND p.indisvalid
+      UNION ALL SELECT 'trigger', tgname FROM pg_trigger
+        WHERE tgrelid IN ('public.auth_user'::regclass, 'public.bookings'::regclass)
+          AND tgenabled IN ('O', 'A')
+      UNION ALL SELECT 'extension', extname FROM pg_extension
+      UNION ALL SELECT 'enum', typname FROM pg_type
+        WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
+    `)
+    const actual = new Set(inventory.rows.map(({ kind, name }) => `${kind}:${name}`))
+    const expected = [
+      "constraint:bookings_no_overlap", "constraint:listing_business_matches_owner",
+      "trigger:auth_user_create_profile", "trigger:bookings_guard", "extension:btree_gist",
+      ...Object.values(snapshot.enums).map(({ name }) => `enum:${name}`),
+    ]
+    for (const table of Object.values(snapshot.tables)) {
+      expected.push(`table:${table.name}`)
+      if (Object.values(table.columns).some(({ primaryKey }) => primaryKey)) {
+        expected.push(`constraint:${table.name}_pkey`)
+      }
+      for (const group of [table.foreignKeys, table.uniqueConstraints, table.checkConstraints, table.compositePrimaryKeys]) {
+        expected.push(...Object.keys(group).map((name) => `constraint:${name}`))
+      }
+      expected.push(...Object.keys(table.indexes).map((name) => `index:${name}`))
+    }
+    assert.deepEqual(expected.filter((item) => !actual.has(item)), [])
     const migrationResult = await db.execute(sql`
       SELECT
         (SELECT count(*)::int FROM drizzle.__drizzle_migrations) AS applied,
@@ -58,7 +94,7 @@ async function main() {
     assert(Number(migrationResult.rows[0].applied) >= 2)
     assert.equal(migrationResult.rows[0].exclusion, "x")
     assert.equal(migrationResult.rows[0].disabled, 2)
-    console.log("Migration ledger, exclusion constraint, and disabled vehicle categories verified.")
+    console.log(`Verified ${Object.keys(snapshot.tables).length} tables, ${expected.filter((item) => item.startsWith("constraint:")).length} constraints, indexes, migration ledger and booking triggers.`)
 
     stage = "unauthenticated account and booking access"
     const accountResponse = await request("/account")
@@ -77,6 +113,7 @@ async function main() {
     assert.equal((await request("/account", { cookie: renter.cookie })).status, 200)
     const sessionResponse = await request("/api/auth/get-session", { cookie: renter.cookie })
     assert.equal((await sessionResponse.json()).user.id, renter.id)
+    assert.equal((await db.select({ id: session.id }).from(session).where(eq(session.userId, renter.id))).length, 1)
     const login = await request("/api/auth/sign-in/email", { body: { email: renter.email, password, rememberMe: true } })
     assert.equal(login.status, 200)
     const loginCookie = sessionCookie(login)
@@ -92,7 +129,7 @@ async function main() {
 
     stage = "development booking fixtures"
     const [standardCategory] = await db.select().from(categories).where(eq(categories.slug, "photography-videography"))
-    const [disabledCategory] = await db.select().from(categories).where(eq(categories.slug, "motorcycles"))
+    const disabledCategories = await db.select().from(categories).where(inArray(categories.slug, disabledListings.map(({ slug }) => slug)))
     const [location] = await db.select().from(neighborhoods).where(eq(neighborhoods.slug, "f-7"))
     const fixture = {
       ownerId: owner.id, neighborhoodId: location.id, title: "Temporary test asset",
@@ -100,7 +137,11 @@ async function main() {
     }
     await db.insert(listings).values([
       { ...fixture, id: listingId, categoryId: standardCategory.id },
-      { ...fixture, id: disabledListingId, categoryId: disabledCategory.id },
+      ...disabledListings.map(({ id, slug }) => {
+        const category = disabledCategories.find((record) => record.slug === slug)
+        assert(category)
+        return { ...fixture, id, categoryId: category.id }
+      }),
     ])
 
     stage = "foreign key, date constraint and coming-soon enforcement"
@@ -115,12 +156,12 @@ async function main() {
     assert.equal((await request("/api/bookings", {
       body: { ...rental, endDate: rental.startDate }, cookie: renter.cookie,
     })).status, 400)
-    assert.equal((await request("/api/bookings", {
-      body: { ...rental, listingId: disabledListingId }, cookie: renter.cookie,
-    })).status, 404)
-    await assert.rejects(db.insert(bookings).values({
-      ...validBooking, listingId: disabledListingId,
-    }), hasCode("23514"))
+    for (const { id } of disabledListings) {
+      assert.equal((await request("/api/bookings", {
+        body: { ...rental, listingId: id }, cookie: renter.cookie,
+      })).status, 404)
+      await assert.rejects(db.insert(bookings).values({ ...validBooking, listingId: id }), hasCode("23514"))
+    }
 
     async function createBooking(cookie: string, dates = rental) {
       const response = await request("/api/bookings", { body: dates, cookie })
@@ -145,6 +186,8 @@ async function main() {
     const second = await createBooking(outsider.cookie)
     const accepts = await Promise.all([first, second].map((id) => transition(id, owner.cookie, { status: "ACCEPTED" })))
     assert.deepEqual(accepts.map(({ status }) => status).sort(), [200, 409])
+    const conflict = accepts.find(({ status }) => status === 409)
+    assert.equal((await conflict?.json()).error, "The listing is already reserved for these dates.")
     const accepted = accepts[0].status === 200 ? first : second
     const acceptedRenter = accepted === first ? renter : outsider
     const adjacent = await createBooking(renter.cookie, { ...rental, startDate: rental.endDate, endDate: "2035-03-06" })
@@ -168,10 +211,12 @@ async function main() {
   } finally {
     try {
       await db.transaction(async (tx) => {
-        const fixtureIds = [listingId, disabledListingId]
         await tx.delete(bookings).where(inArray(bookings.listingId, fixtureIds))
         await tx.delete(listings).where(and(inArray(listings.id, fixtureIds), eq(listings.title, "Temporary test asset")))
-        await tx.delete(user).where(like(user.email, `${prefix}-%@example.invalid`))
+        const fixtureEmails = ["renter", "owner", "outsider"].map(emailFor)
+        await tx.delete(user).where(inArray(user.email, fixtureEmails))
+        assert.equal((await tx.select({ id: listings.id }).from(listings).where(inArray(listings.id, fixtureIds))).length, 0)
+        assert.equal((await tx.select({ id: user.id }).from(user).where(inArray(user.email, fixtureEmails))).length, 0)
       })
       console.log("Temporary identities and booking fixtures removed.")
     } catch {
