@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { check, date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
+import { check, date, index, integer, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core"
 import { user } from "./auth"
 import { listings } from "./catalog"
 
@@ -61,13 +61,17 @@ export const handovers = pgTable("handovers", {
 
 export const disputes = pgTable("disputes", {
   id: uuid().primaryKey().defaultRandom(),
-  bookingId: uuid("booking_id").notNull().unique().references(() => bookings.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
   openedBy: text("opened_by").notNull().references(() => user.id),
   reason: text().notNull(),
+  category: text(),
+  priorStatus: bookingStatus("prior_status"),
+  resolutionReason: text("resolution_reason"),
   status: disputeStatus().notNull().default("OPEN"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 }, (t) => [
+  uniqueIndex("disputes_one_open").on(t.bookingId).where(sql`${t.status} = 'OPEN'`),
   check("dispute_reason_valid", sql`length(trim(${t.reason})) BETWEEN 1 AND 2000`),
   check("dispute_resolution_valid", sql`(${t.status} = 'RESOLVED') = (${t.resolvedAt} IS NOT NULL)`),
 ])
@@ -91,3 +95,38 @@ export const auditLogs = pgTable("audit_logs", {
   entityId: uuid("entity_id").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("audit_entity_idx").on(t.entityId, t.createdAt)])
+
+export const rentalTerms = pgTable("rental_terms", {
+  bookingId: uuid("booking_id").primaryKey().references(() => bookings.id, { onDelete: "cascade" }),
+  method: depositMethod().notNull(),
+  feeBps: integer("fee_bps").notNull(),
+}, (t) => [check("rental_terms_fee_valid", sql`${t.feeBps} BETWEEN 0 AND 10000 AND (${t.method} <> 'DIRECT_ARRANGEMENT' OR ${t.feeBps} = 0)`)])
+
+export const demoVerifications = pgTable("demo_verifications", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const rentalActions = pgTable("rental_actions", {
+  bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+  actorId: text("actor_id").notNull().references(() => user.id),
+  kind: text().notNull(),
+  checklist: text(),
+  damage: text(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("rental_action_unique").on(t.bookingId, t.actorId, t.kind),
+  check("rental_action_kind_valid", sql`${t.kind} IN ('DEPOSIT_COMMITTED','DEPOSIT_ACK','DEPOSIT_RECEIVED','PICKUP_ACK','RETURN_ACK','RELEASE_ACK','DEPOSIT_RELEASED','DEPOSIT_ADMIN_DECISION')`),
+])
+
+export const rentalEvidence = pgTable("rental_evidence", {
+  id: uuid().primaryKey().defaultRandom(),
+  bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+  actorId: text("actor_id").notNull().references(() => user.id),
+  purpose: text().notNull(),
+  encoded: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("rental_evidence_actor_stage").on(t.bookingId, t.actorId, t.purpose),
+  check("rental_evidence_valid", sql`${t.purpose} IN ('PICKUP','RETURN','DISPUTE') AND length(${t.encoded}) <= 800000`),
+])
