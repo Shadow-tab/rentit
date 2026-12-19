@@ -62,3 +62,11 @@ example:
 ```tsx
 import { Button } from "@/components/ui/button"
 ```
+
+## Marketplace
+
+Visit `/explore` to search equipment, `/list` to publish a listing, and
+`/bookings` to manage rental requests. The development seed includes clearly
+labeled demonstration items across nine equipment categories. Read the
+[marketplace guide](docs/marketplace.md) for the migration, design assets, and
+verification commands.

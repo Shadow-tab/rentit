@@ -16,7 +16,7 @@ Each listing is one bookable asset or bundle. Store dates as calendar dates and 
 
 Owners accept or reject requests, record a simulated or direct-arrangement deposit, and record pickup and return. Renters can cancel pending requests and confirm completion after return. Either participant can cancel before pickup or open a dispute after a deposit record and before completion. Administrator resolution records an audit event. Booking transitions serialize per booking and commit their evidence and status events together. Deposit records describe arrangements only. The application has no payment or escrow flow.
 
-Booking endpoints support POST requests at `/api/bookings`, GET and PATCH at `/api/bookings/{id}`, and POST resolution at `/api/bookings/{id}/resolution`. Mutations enforce the configured origin. The development seed includes the default catalog, Islamabad and Rawalpindi neighborhoods, and one unpublished synthetic sample listing with no login account or rental history. Motorcycles and cars are seeded as coming soon and disabled for booking.
+Booking endpoints support POST requests at `/api/bookings`, GET and PATCH at `/api/bookings/{id}`, and POST resolution at `/api/bookings/{id}/resolution`. Mutations enforce the configured origin. The development seed includes the default catalog, Islamabad and Rawalpindi neighborhoods, and synthetic sample listings with no login account or rental history. See the [marketplace guide](marketplace.md) for presentation and booking behavior. Motorcycles and cars are seeded as coming soon and disabled for booking.
 
 ## Migrations and verification
 
