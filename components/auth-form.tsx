@@ -5,9 +5,12 @@ import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
+import { GoogleAuthButton } from "./google-auth-button"
 import { authClient } from "@/lib/auth/client"
 
-export function AuthForm({ registration = false, destination = "/account" }: { registration?: boolean; destination?: string }) {
+export function AuthForm({ registration = false, destination = "/account", googleEnabled, googleError }: {
+  registration?: boolean; destination?: string; googleEnabled: boolean; googleError: boolean
+}) {
   const router = useRouter()
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
@@ -49,6 +52,9 @@ export function AuthForm({ registration = false, destination = "/account" }: { r
         </div>
         <div className="auth-content">
           <header className="page-heading"><h1>{title}</h1><p>{registration ? "Join Rent!t to rent equipment or list your own." : "Continue to your Rent!t account."}</p></header>
+          <GoogleAuthButton enabled={googleEnabled} failed={googleError} destination={destination}
+            errorPath={`${registration ? "/register" : "/sign-in"}${nextQuery}`} />
+          {googleEnabled && <p className="auth-separator">or use email</p>}
           <form onSubmit={submit} className="auth-fields" aria-busy={pending}>
             {registration && <label className="field"><span>Name</span><input name="name" autoComplete="name" required maxLength={100} /></label>}
             <label className="field"><span>Email</span><input name="email" type="email" autoComplete="email" required maxLength={254} /></label>

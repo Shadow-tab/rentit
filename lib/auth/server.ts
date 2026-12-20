@@ -28,12 +28,22 @@ const credentials = z.object({
 })
 const registration = credentials.extend({ name: z.string().trim().min(1).max(100) })
 
+const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim()
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+const google = googleClientId && googleClientSecret
+  ? { clientId: googleClientId, clientSecret: googleClientSecret }
+  : undefined
+
+export const googleSignInEnabled = Boolean(google)
+
 export const auth = betterAuth({
   appName: "Rent!t",
   baseURL: url.origin,
   secret: env.BETTER_AUTH_SECRET,
   trustedOrigins: [url.origin],
   database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
+  socialProviders: google ? { google } : {},
+  onAPIError: { errorURL: new URL("/sign-in?googleError=1", url).href },
   emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
   advanced: {
