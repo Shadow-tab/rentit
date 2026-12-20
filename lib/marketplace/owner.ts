@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/access"
 import { db } from "@/lib/db"
 import { auditLogs, bookings, businesses, categories, listingBlocks, listingDrafts, listingImages, listings, neighborhoods } from "@/lib/db/schema"
 import { businessFields, draftFields, listingFields, type DraftFields } from "./owner-input"
+import { assertMarketplaceEnabled, requireMarketplaceUser } from "./restrictions"
 import { todayInKarachi } from "./presentation"
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -42,6 +43,7 @@ export async function saveDraft(input: unknown, draftId?: string) {
   const data = draftFields.parse(input)
 
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     if (data.cityId && data.neighborhoodId) await validateLocation(tx, data.cityId, data.neighborhoodId)
     if (data.categoryId) await validateCategory(tx, data.categoryId)
     if (data.businessId) {
@@ -65,6 +67,7 @@ export async function saveListing(input: unknown, target?: { id: string; draft: 
   const id = target && z.uuid().parse(target.id)
 
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     const current = id && !target?.draft ? await ownedListing(tx, id, ownerId) : null
     if (current?.state === "ARCHIVED") throw new OwnerError(409, "Archived listings can’t be edited.")
     if (id && target?.draft) {
@@ -112,9 +115,11 @@ export async function setListingState(id: string, input: unknown) {
   const { id: ownerId } = await requireUser()
   const { state } = z.strictObject({ state: z.enum(["PUBLISHED", "PAUSED", "ARCHIVED"]) }).parse(input)
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     const row = await ownedListing(tx, z.uuid().parse(id), ownerId)
     if (row.state === "ARCHIVED" && state !== "ARCHIVED") throw new OwnerError(409, "Archived listings cannot be reopened.")
     if (state === "PUBLISHED") {
+      if (row.moderatedAt) throw new OwnerError(409, "This listing is restricted by moderation.")
       await validateCategory(tx, row.categoryId)
       if (row.depositMinor < 1) throw new OwnerError(400, "Set a refundable deposit before publishing.")
     }
@@ -131,6 +136,7 @@ export async function changeAvailability(id: string, input: unknown) {
     z.strictObject({ action: z.literal("remove"), blockId: z.uuid() }),
   ]).parse(input)
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     const listing = await ownedListing(tx, z.uuid().parse(id), ownerId)
     if (listing.state === "ARCHIVED") throw new OwnerError(409, "Archived listings can’t be edited.")
     if (change.action === "remove") {
@@ -159,6 +165,7 @@ export async function changeAvailability(id: string, input: unknown) {
 export async function removeListingImage(id: string, imageId: string) {
   const { id: ownerId } = await requireUser()
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     const listing = await ownedListing(tx, z.uuid().parse(id), ownerId)
     if (listing.state === "ARCHIVED") throw new OwnerError(409, "Archived listings can’t be edited.")
     const [image] = await tx.delete(listingImages).where(and(eq(listingImages.listingId, id), eq(listingImages.id, z.uuid().parse(imageId)))).returning()
@@ -170,7 +177,7 @@ export async function removeListingImage(id: string, imageId: string) {
 }
 
 export async function authorizeListingImage(id: string) {
-  const { id: ownerId } = await requireUser()
+  const { id: ownerId } = await requireMarketplaceUser()
   const [listing] = await db.select({ id: listings.id }).from(listings).where(and(mine(z.uuid().parse(id), ownerId),
     sql`${listings.state} IS DISTINCT FROM 'ARCHIVED'`))
   if (!listing) throw unavailable()
@@ -179,6 +186,7 @@ export async function authorizeListingImage(id: string) {
 export async function attachUploadedImage(id: string, url: string) {
   const { id: ownerId } = await requireUser()
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     const listing = await ownedListing(tx, z.uuid().parse(id), ownerId)
     if (listing.state === "ARCHIVED") throw new OwnerError(409, "Archived listings can’t be edited.")
     const [images] = await tx.select({
@@ -196,6 +204,7 @@ export async function saveBusiness(input: unknown, id?: string) {
   const { id: ownerId } = await requireUser()
   const { cityId, ...fields } = businessFields.parse(input)
   return db.transaction(async (tx) => {
+    await assertMarketplaceEnabled(ownerId, tx)
     await validateLocation(tx, cityId, fields.neighborhoodId)
     const slug = `${fields.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 54) || "business"}-${crypto.randomUUID()}`
     const [business] = id ? await tx.update(businesses).set({ ...fields, updatedAt: new Date() })
@@ -210,7 +219,7 @@ export async function saveBusiness(input: unknown, id?: string) {
 export async function ownerDashboard() {
   const { id } = await requireUser()
   const [inventory, drafts, companies, [stats], activity] = await Promise.all([
-    db.select({ id: listings.id, title: listings.title, state: listings.state, published: listings.published })
+    db.select({ id: listings.id, title: listings.title, state: listings.state, published: listings.published, moderatedAt: listings.moderatedAt })
       .from(listings).where(eq(listings.ownerId, id)).orderBy(desc(listings.updatedAt)).limit(200),
     db.select().from(listingDrafts).where(eq(listingDrafts.ownerId, id)).orderBy(desc(listingDrafts.updatedAt)).limit(100),
     db.select().from(businesses).where(eq(businesses.ownerId, id)).limit(100),

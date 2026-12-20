@@ -1,3 +1,4 @@
+import { PrivateNoteForm } from "@/components/marketplace/private-note-form"
 import { ArrowLeft, CalendarDays, MapPin, ShieldCheck, UserRound } from "lucide-react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -54,6 +55,10 @@ export default async function ListingPage({ params, searchParams }: PageProps<"/
             <h2><ShieldCheck size={20} aria-hidden="true" /> Rental policies</h2>
             {item.rentalRules && <p className="item-description">{item.rentalRules}</p>}<ul><li>Agree on pickup and return with the owner.</li><li>Return the item in the condition received.</li><li>Arrange any deposit directly. Rent!t doesn’t collect payments.</li></ul>
           </section>
+          {item.published && session && !item.owner.owned && <details className="panel owner-controls">
+            <summary>Report this listing</summary>
+            <PrivateNoteForm path={`/api/listings/${item.id}/report`} field="reason" label="Reason for reporting" button="Send listing report" maxLength={1000} />
+          </details>}
         </aside>
       </div>
     </main>

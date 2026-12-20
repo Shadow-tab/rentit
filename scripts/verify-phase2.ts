@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
 import { randomBytes, randomUUID } from "node:crypto"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import {
-  administrators, auditLogs, bookings, categories, depositRecords, listings, neighborhoods, profiles, rentalActions, session, user,
+  administrators, auditLogs, bookings, categories, depositRecords, listingReports, listings, neighborhoods, profiles, rentalActions, session, user,
 } from "../lib/db/schema"
-import snapshot from "../drizzle/meta/0005_snapshot.json"
+import snapshot from "../drizzle/meta/0006_snapshot.json"
 import journal from "../drizzle/meta/_journal.json"
 import { openDevelopmentDatabase } from "./database"
 
@@ -72,7 +73,7 @@ async function main() {
     const actual = new Set(inventory.rows.map(({ kind, name }) => `${kind}:${name}`))
     const expected = [
       "constraint:bookings_no_overlap", "constraint:listing_business_matches_owner",
-      "trigger:auth_user_create_profile", "trigger:bookings_guard", "trigger:bookings_owner_availability",
+      "trigger:auth_user_create_profile", "trigger:bookings_guard", "trigger:bookings_owner_availability", "trigger:bookings_marketplace_access",
       "trigger:booking_events_immutable", "trigger:rental_actions_immutable", "trigger:rental_terms_immutable", "trigger:bookings_workflow_rules", "extension:btree_gist",
       ...Object.values(snapshot.enums).map(({ name }) => `enum:${name}`),
     ]
@@ -239,12 +240,58 @@ async function main() {
         cookie, body: { status: "CANCELLED", reason: "Temporary unauthorized test decision" },
       })).status, 403)
     }
+    stage = "admin authorization, participant statements, and private evidence"
+    assert.equal((await request("/api/admin/overview")).status, 401)
+    for (const resource of ["overview", "users", "listings", "disputes"]) {
+      assert.equal((await request(`/api/admin/${resource}`, { cookie: renter.cookie })).status, 403)
+    }
+    assert.equal((await request("/api/admin/users", { cookie: renter.cookie, body: { id: renter.id, action: "restore", reason: "Synthetic escalation attempt" } })).status, 403)
+    assert.equal((await request("/admin", { cookie: renter.cookie })).status, 404)
+    const statementPath = `/api/bookings/${adjacent}/statement`
+    assert.equal((await request(statementPath, { cookie: outsider.cookie, body: { statement: "Synthetic unrelated statement" } })).status, 404)
+    for (const cookie of [owner.cookie, renter.cookie]) {
+      assert.equal((await request(statementPath, { cookie, body: { statement: "Synthetic participant account of the dispute" } })).status, 201)
+      assert.equal((await request(statementPath, { cookie, body: { statement: "Synthetic repeated statement" } })).status, 409)
+    }
+    const form = new FormData()
+    form.set("purpose", "DISPUTE")
+    form.set("photo", new Blob([new Uint8Array(await readFile("public/equipment/drill.webp"))], { type: "image/webp" }), "equipment.webp")
+    const evidence = await fetch(`${origin}/api/bookings/${adjacent}/evidence`, {
+      method: "POST", headers: { origin, cookie: renter.cookie }, body: form, signal: AbortSignal.timeout(30000),
+    })
+    assert.equal(evidence.status, 201)
+    const photoPath = `/api/bookings/${adjacent}/evidence/${(await evidence.json()).id}`
+    assert.equal((await request(photoPath, { cookie: outsider.cookie })).status, 404)
+
     await db.insert(administrators).values({ userId: outsider.id })
+    const overview = await request("/api/admin/overview", { cookie: outsider.cookie })
+    assert.equal(overview.status, 200)
+    assert.match(overview.headers.get("cache-control") ?? "", /private.*no-store/)
+    const verifiedUsers = await request(`/api/admin/users?q=${encodeURIComponent(renter.email)}`, { cookie: outsider.cookie })
+    assert.equal(verifiedUsers.status, 200)
+    const [record] = (await verifiedUsers.json()).rows
+    assert.equal(record.id, renter.id)
+    assert.equal(record.admin, false)
+    assert(record.demoVerifiedAt || acceptedRenter.id !== renter.id)
+    assert(!Object.keys(record).some((key) => /password|token|secret/i.test(key)))
+    const caseList = await request("/api/admin/disputes", { cookie: outsider.cookie })
+    const openCase = (await caseList.json()).find((item: { bookingId: string }) => item.bookingId === adjacent)
+    assert(openCase)
+    const casePage = await request(`/admin/disputes/${openCase.id}`, { cookie: outsider.cookie })
+    assert.equal(casePage.status, 200)
+    const caseHtml = await casePage.text()
+    assert(caseHtml.includes("Synthetic participant account of the dispute"))
+    assert(caseHtml.includes("Simulated deposit"))
+    const adminEvidence = await request(photoPath, { cookie: outsider.cookie })
+    assert.equal(adminEvidence.status, 200)
+    assert.match(adminEvidence.headers.get("cache-control") ?? "", /private.*no-store/)
     const decision = await request(`/api/bookings/${adjacent}/resolution`, {
       cookie: outsider.cookie, body: { status: "CANCELLED", reason: "Synthetic test resolution before pickup" },
     })
     assert.equal(decision.status, 200)
     assert.equal((await decision.json()).status, "CANCELLED")
+    assert.equal((await request(photoPath, { cookie: outsider.cookie })).status, 404)
+    assert.equal((await request(photoPath, { cookie: renter.cookie })).status, 200)
     assert.equal((await db.select().from(rentalActions).where(and(
       eq(rentalActions.bookingId, adjacent), eq(rentalActions.kind, "DEPOSIT_RELEASED"),
     ))).length, 1)
@@ -268,6 +315,34 @@ async function main() {
     assert.equal((await transition(rejected, owner.cookie, { status: "REJECTED" })).status, 200)
     const cancelled = await createBooking(renter.cookie, { ...rental, startDate: "2035-03-11", endDate: "2035-03-12" })
     assert.equal((await transition(cancelled, renter.cookie, { status: "CANCELLED" })).status, 200)
+    stage = "listing and account moderation, restoration, and audit records"
+    const administrate = (resource: string, id: string, action: string, reason: string) =>
+      request(`/api/admin/${resource}`, { cookie: outsider.cookie, body: { id, action, reason } })
+    const flag = await request(`/api/listings/${listingId}/report`, {
+      cookie: renter.cookie, body: { reason: "Synthetic test report for moderation" },
+    })
+    assert.equal(flag.status, 201)
+    const [report] = await db.select().from(listingReports).where(eq(listingReports.listingId, listingId))
+    assert.equal((await administrate("reports", report.id, "review", "Synthetic report reviewed")).status, 200)
+    const freeDates = { listingId, startDate: "2035-03-14", endDate: "2035-03-15" }
+    assert.equal((await administrate("listings", listingId, "restrict", "Synthetic listing restriction")).status, 200)
+    assert.equal((await request("/api/bookings/quote", { cookie: renter.cookie, body: freeDates })).status, 404)
+    assert.equal((await request(`/api/owner/listing/${listingId}/state`, { cookie: owner.cookie, body: { state: "PUBLISHED" } })).status, 409)
+    assert.equal((await request(`/api/bookings/${directId}`, { cookie: renter.cookie })).status, 200)
+    assert.equal((await administrate("listings", listingId, "restore", "Synthetic listing restored")).status, 200)
+    assert.equal((await request("/api/bookings/quote", { cookie: renter.cookie, body: freeDates })).status, 200)
+    assert.equal((await administrate("users", outsider.id, "restrict", "Synthetic administrator restriction attempt")).status, 403)
+    assert.equal((await administrate("users", renter.id, "restrict", "Synthetic account restriction")).status, 200)
+    assert.equal((await request("/api/bookings", { cookie: renter.cookie, body: freeDates })).status, 403)
+    assert.equal((await request("/api/listings", { cookie: renter.cookie, body: { intent: "draft", data: { title: "Restricted draft" } } })).status, 403)
+    assert.equal((await request(`/api/bookings/${directId}`, { cookie: renter.cookie })).status, 200)
+    assert.equal((await administrate("users", renter.id, "restore", "Synthetic account restored")).status, 200)
+    assert.equal((await request("/api/bookings/quote", { cookie: renter.cookie, body: freeDates })).status, 200)
+    const decisions = await db.select().from(auditLogs).where(eq(auditLogs.actorId, outsider.id))
+    assert(decisions.some((entry) => entry.reason === "Synthetic listing restriction" && entry.entityId === listingId))
+    assert(decisions.some((entry) => entry.reason === "Synthetic account restriction" && entry.subjectUserId === renter.id))
+    assert(decisions.some((entry) => entry.reason === "Synthetic test resolution before pickup" && entry.entityId === openCase.id))
+    console.log("Administrator-only access, private evidence and statements, reasoned moderation, account restrictions, and restoration verified.")
     console.log("Concurrent overlap, self-booking, unpublished inventory, tampered price, duplicate requests and events, simulated lifecycle, direct acknowledgements, rejection, cancellation, and authorized dispute resolution verified.")
   } catch (error) {
     const statuses = error instanceof assert.AssertionError &&

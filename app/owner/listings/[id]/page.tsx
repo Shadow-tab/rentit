@@ -34,6 +34,7 @@ export default async function EditListing({ params, searchParams }: PageProps<"/
   }
   return <main className="shell inner-page">
     <header className="page-heading"><h1>{listing.title}</h1></header>
+    {listing.moderatedAt && <p className="availability-message mb-4">This listing is hidden by moderation. Existing rentals remain available.</p>}
     {query.saved === "1" && <p className="success-banner" role="status">Listing saved.</p>}
     <div className="owner-dashboard-grid">
       {state !== "ARCHIVED" && <section aria-label="Edit listing"><ListingForm key={listing.updatedAt.toISOString()} {...options} companies={companyOptions}

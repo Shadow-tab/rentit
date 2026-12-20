@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation"
 import { useId, useState, type FormEvent } from "react"
 
-export function DisputeResolution({ id, prior }: { id: string; prior: string | null }) {
+export function DisputeResolution({ id, disputeId, prior }: { id: string; disputeId?: string; prior: string | null }) {
   const router = useRouter()
   const input = useId()
   const [busy, setBusy] = useState(false)
@@ -13,7 +13,7 @@ export function DisputeResolution({ id, prior }: { id: string; prior: string | n
     const data = new FormData(event.currentTarget)
     try {
       const response = await fetch(`/api/bookings/${id}/resolution`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(data)),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...Object.fromEntries(data), disputeId }),
       })
       if (!response.ok) throw new Error((await response.json()).error)
       router.refresh()

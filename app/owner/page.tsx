@@ -29,7 +29,7 @@ export default async function OwnerPage() {
       <section className="panel owner-controls">
         <h2>Inventory</h2>
         <h3>Active listings</h3>
-        {active.length ? <ul className="owner-rows">{active.map(({ id, title }) => <li key={id}><Link className="text-action" href={`/owner/listings/${id}`}>{title}</Link></li>)}</ul> : <p className="muted-copy">No published listings yet.</p>}
+        {active.length ? <ul className="owner-rows">{active.map(({ id, title, moderatedAt }) => <li key={id}><Link className="text-action" href={`/owner/listings/${id}`}>{title}</Link>{moderatedAt && <span>Hidden by moderation</span>}</li>)}</ul> : <p className="muted-copy">No published listings yet.</p>}
         <h3>Draft listings</h3>
         {drafts.length ? <ul className="owner-rows">{drafts.map(({ id, data }) => <li key={id}><Link className="text-action" href={`/owner/listings/${id}`}>{typeof data.title === "string" && data.title ? data.title : "Untitled draft"}</Link></li>)}</ul> : <p className="muted-copy">No drafts yet.</p>}
         <h3>Paused and archived</h3>

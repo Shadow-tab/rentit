@@ -9,8 +9,8 @@ import { administrators } from "@/lib/db/schema/people"
 import { auth } from "./server"
 
 export class AccessError extends Error {
-  constructor(readonly status: 401 | 403) {
-    super(status === 401 ? "Sign in required." : "Access denied.")
+  constructor(readonly status: 401 | 403, message?: string) {
+    super(message ?? (status === 401 ? "Sign in required." : "Access denied."))
   }
 }
 

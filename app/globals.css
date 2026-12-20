@@ -383,3 +383,23 @@
 .rental-totals div:nth-last-child(-n+2) { font-weight: 800; color: var(--primary); }
 
 #rental-checkout { scroll-margin-top: 84px; }
+
+.admin-nav { padding-top: 1.3rem; }
+.admin-page { padding-top: 1.5rem; }
+.admin-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-glass { background: var(--glass); backdrop-filter: blur(10px); }
+.admin-records { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.admin-search { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: .85rem; }
+.admin-search label { flex: 1 1 15rem; }
+.admin-record-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem .8rem; justify-content: space-between; overflow-wrap: anywhere; }
+.admin-record-heading strong { color: var(--primary); font-size: .82rem; }
+.admin-fields { display: flex; flex-wrap: wrap; gap: .65rem 1.1rem; font-size: .84rem; }
+.admin-fields dt { color: var(--muted-foreground); }
+.admin-fields dd { font-weight: 750; }
+.admin-reference, .admin-audit-row { overflow-wrap: anywhere; }
+.admin-action { margin-top: .6rem; }
+.admin-listing-photo { position: relative; width: 160px; height: 100px; overflow: hidden; border-radius: .65rem; }
+@media (max-width: 767px) {
+  .admin-records { grid-template-columns: minmax(0, 1fr); }
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

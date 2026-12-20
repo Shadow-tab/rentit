@@ -1,13 +1,14 @@
 import "server-only"
 
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { AccessError, requireAdministrator, requireUser } from "@/lib/auth/access"
 import { db } from "@/lib/db"
 import {
-  auditLogs, bookingEvents, bookings, categories, demoVerifications, depositRecords, disputes,
+  administrators, auditLogs, bookingEvents, bookings, categories, demoVerifications, depositRecords, disputeStatements, disputes,
   handovers, listingBlocks, listings, rentalActions, rentalEvidence, rentalTerms,
 } from "@/lib/db/schema"
+import { assertMarketplaceEnabled, publiclyUnrestricted } from "./restrictions"
 import { todayInKarachi } from "./presentation"
 import { depositModes, issueCategories, rentalPrice } from "./rental-pricing"
 
@@ -68,9 +69,10 @@ async function quote(tx: Tx, request: z.infer<typeof requestSchema>, renterId: s
     currency: listings.currency,
   }).from(listings).innerJoin(categories, eq(categories.id, listings.categoryId))
     .where(and(eq(listings.id, request.listingId), eq(listings.published, true),
-      eq(listings.demonstration, false), eq(categories.bookingEnabled, true))).for("share")
+      eq(listings.demonstration, false), isNull(listings.moderatedAt), publiclyUnrestricted(), eq(categories.bookingEnabled, true))).for("share")
   if (!listing) throw new BookingError(404, "Listing unavailable for booking.")
   if (listing.ownerId === renterId) throw new AccessError(403)
+  await assertMarketplaceEnabled(renterId, tx)
   if (listing.depositMinor < 1) throw new BookingError(409, "This listing needs a refundable deposit before it can be booked.")
 
   const [reservation, ownerBlock] = await Promise.all([
@@ -254,13 +256,15 @@ export async function rentalDetail(bookingId: unknown) {
     db.select({ status: bookingEvents.status, createdAt: bookingEvents.createdAt }).from(bookingEvents).where(eq(bookingEvents.bookingId, id)).orderBy(asc(bookingEvents.createdAt)).limit(100),
     db.select().from(rentalActions).where(eq(rentalActions.bookingId, id)).orderBy(asc(rentalActions.createdAt)).limit(100),
     db.select({ userId: demoVerifications.userId }).from(demoVerifications).where(inArray(demoVerifications.userId, [booking.renterId, booking.ownerId])),
-    db.select({ category: disputes.category, reason: disputes.reason, status: disputes.status, resolution: disputes.resolutionReason })
+    db.select({ id: disputes.id, category: disputes.category, reason: disputes.reason, status: disputes.status, resolution: disputes.resolutionReason })
       .from(disputes).where(eq(disputes.bookingId, id)).orderBy(desc(disputes.createdAt)).limit(20),
     db.select({ method: depositRecords.method }).from(depositRecords).where(eq(depositRecords.bookingId, id)),
     db.select({ id: rentalEvidence.id, purpose: rentalEvidence.purpose }).from(rentalEvidence).where(eq(rentalEvidence.bookingId, id)).limit(6),
   ])
+  const statements = dispute.length ? await db.select().from(disputeStatements)
+    .where(inArray(disputeStatements.disputeId, dispute.map(({ id }) => id))).orderBy(disputeStatements.createdAt) : []
   return {
-    booking, listing: listing[0], events, actions, disputes: dispute, evidence,
+    booking, listing: listing[0], events, actions, disputes: dispute, evidence, statements,
     method: terms[0]?.method ?? deposit[0]?.method ?? "DIRECT_ARRANGEMENT",
     owner: user.id === booking.ownerId, viewerId: user.id,
     selfVerified: verifications.some(({ userId }) => userId === user.id),
@@ -272,16 +276,20 @@ export async function rentalDetail(bookingId: unknown) {
 export async function resolveDispute(bookingId: unknown, input: unknown) {
   const user = await requireAdministrator()
   const id = z.uuid().parse(bookingId)
-  const { status, reason } = z.strictObject({
+  const { status, reason, disputeId } = z.strictObject({
+    disputeId: z.uuid().optional(),
     status: z.enum(["COMPLETED", "CANCELLED", "RESUME"]),
     reason: z.string().trim().min(5).max(2000),
   }).parse(input)
   return db.transaction(async (tx) => {
+    const [membership] = await tx.select({ id: administrators.userId }).from(administrators)
+      .where(eq(administrators.userId, user.id)).for("share")
+    if (!membership) throw new AccessError(403)
     const [booking] = await tx.select().from(bookings).where(eq(bookings.id, id)).for("update")
     if (!booking) throw new BookingError(404, "Booking unavailable.")
     if (booking.renterId === user.id || booking.ownerId === user.id) throw new AccessError(403)
     const [dispute] = await tx.select().from(disputes).where(and(eq(disputes.bookingId, id), eq(disputes.status, "OPEN")))
-    if (!dispute || booking.status !== "DISPUTED") wrongState()
+    if (!dispute || booking.status !== "DISPUTED" || (disputeId && dispute.id !== disputeId)) wrongState()
     if (status === "COMPLETED" && dispute.priorStatus !== "RETURNED") wrongState()
     if (status === "CANCELLED" && dispute.priorStatus !== "DEPOSIT_RECORDED" && dispute.priorStatus !== "ACCEPTED") wrongState()
     const next = status === "RESUME" ? dispute.priorStatus ?? "PICKED_UP" : status
@@ -292,20 +300,24 @@ export async function resolveDispute(bookingId: unknown, input: unknown) {
       const [deposit] = await tx.select({ method: depositRecords.method }).from(depositRecords).where(eq(depositRecords.bookingId, id))
       if (deposit?.method === "SIMULATED") await appendAction(tx, id, user.id, "DEPOSIT_RELEASED")
     }
-    await tx.insert(auditLogs).values({ actorId: user.id, action: `DISPUTE_${status}`, entityId: dispute.id })
+    await tx.insert(auditLogs).values({ actorId: user.id, action: `DISPUTE_${status}`, entityId: dispute.id, reason })
     return updateStatus(tx, booking, user.id, next)
   })
 }
 
-export async function disputeQueue() {
-  await requireAdministrator()
-  const rows = await db.select({ bookingId: disputes.bookingId, reason: disputes.reason, category: disputes.category,
-    priorStatus: disputes.priorStatus, title: listings.title })
-    .from(disputes).innerJoin(bookings, eq(bookings.id, disputes.bookingId))
-    .innerJoin(listings, eq(listings.id, bookings.listingId))
-    .where(eq(disputes.status, "OPEN")).orderBy(asc(disputes.createdAt)).limit(50)
-  if (!rows.length) return []
-  const photos = await db.select({ id: rentalEvidence.id, bookingId: rentalEvidence.bookingId, purpose: rentalEvidence.purpose })
-    .from(rentalEvidence).where(inArray(rentalEvidence.bookingId, rows.map(({ bookingId }) => bookingId)))
-  return rows.map((row) => ({ ...row, evidence: photos.filter(({ bookingId }) => bookingId === row.bookingId) }))
+export async function addDisputeStatement(bookingId: string, input: unknown) {
+  const actor = await requireUser()
+  const id = z.uuid().parse(bookingId)
+  const { statement } = z.strictObject({ statement: z.string().trim().min(5).max(2000) }).parse(input)
+  return db.transaction(async (tx) => {
+    const booking = await lockedBooking(tx, id, actor.id)
+    if (booking.status !== "DISPUTED") wrongState()
+    const [dispute] = await tx.select({ id: disputes.id }).from(disputes)
+      .where(and(eq(disputes.bookingId, id), eq(disputes.status, "OPEN")))
+    if (!dispute) wrongState()
+    const [saved] = await tx.insert(disputeStatements).values({ disputeId: dispute.id, actorId: actor.id, statement })
+      .onConflictDoNothing().returning({ id: disputeStatements.id })
+    if (!saved) throw new BookingError(409, "Your statement is already on record.")
+    return { recorded: true }
+  })
 }

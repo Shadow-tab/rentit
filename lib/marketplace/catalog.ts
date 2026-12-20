@@ -1,8 +1,9 @@
 import "server-only"
 
-import { and, asc, desc, eq, gt, gte, lte, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, isNull, gte, lte, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { bookings, businesses, categories, cities, listingBlocks, listingImages, listings, neighborhoods } from "@/lib/db/schema"
+import { publiclyUnrestricted } from "./restrictions"
 import { readFilters } from "./filters"
 
 const pageSize = 12
@@ -45,7 +46,7 @@ export async function listPublicListings(
   const { q, city, area, category, min, max, page, sort } = filters
   const { viewerId, savedOnly, limit = pageSize } = options
   const clauses: (SQL | undefined)[] = [
-    eq(listings.published, true),
+    eq(listings.published, true), isNull(listings.moderatedAt), publiclyUnrestricted(),
     city ? eq(cities.slug, city) : undefined,
     area ? eq(neighborhoods.slug, area) : undefined,
     category ? eq(categories.slug, category) : undefined,
@@ -79,7 +80,7 @@ export type CatalogOptions = Awaited<ReturnType<typeof getCatalogOptions>>
 
 export async function getPublicListing(id: string, viewerId?: string, preview = false) {
   const [item] = await publicCatalog(viewerId)
-    .where(and(eq(listings.id, id), preview && viewerId ? eq(listings.ownerId, viewerId) : eq(listings.published, true))).limit(1)
+    .where(and(eq(listings.id, id), preview && viewerId ? eq(listings.ownerId, viewerId) : and(eq(listings.published, true), isNull(listings.moderatedAt), publiclyUnrestricted()))).limit(1)
   if (!item) return null
 
   const [photos, blocked, owners, ownerBlocks] = await Promise.all([
@@ -110,7 +111,7 @@ export async function getStorefront(slug: string, viewerId?: string) {
   }).from(businesses).leftJoin(neighborhoods, eq(neighborhoods.id, businesses.neighborhoodId))
     .leftJoin(cities, eq(cities.id, neighborhoods.cityId)).where(eq(businesses.slug, slug)).limit(1)
   if (!profile) return null
-  const items = await publicCatalog(viewerId).where(and(eq(listings.businessId, profile.id), eq(listings.published, true)))
+  const items = await publicCatalog(viewerId).where(and(eq(listings.businessId, profile.id), eq(listings.published, true), isNull(listings.moderatedAt), publiclyUnrestricted()))
     .orderBy(desc(listings.createdAt)).limit(48)
   return { profile, items }
 }

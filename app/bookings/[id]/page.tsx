@@ -1,3 +1,4 @@
+import { PrivateNoteForm } from "@/components/marketplace/private-note-form"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { z } from "zod"
@@ -18,7 +19,7 @@ export default async function BookingDetail({ params }: PageProps<"/bookings/[id
     if (error instanceof BookingError && error.status === 404) notFound()
     throw error
   })
-  const { booking, listing, actions, events, price, disputes, evidence, owner, viewerId, method } = detail
+  const { booking, listing, actions, events, price, disputes, evidence, statements, owner, viewerId, method } = detail
   const simulated = method === "SIMULATED"
 
   const actionNames: Record<string, string> = {
@@ -66,8 +67,13 @@ export default async function BookingDetail({ params }: PageProps<"/bookings/[id
         {!!evidence.length && <section className="panel owner-controls"><h2>Attached photos</h2>
           {evidence.map(({ id: fileId, purpose }) => <a key={fileId} className="text-action" href={`/api/bookings/${id}/evidence/${fileId}`}>View private {purpose.toLowerCase()} photo</a>)}
         </section>}
-        {disputes.map((dispute, index) => <section key={index} className="panel owner-controls"><h2>Dispute · {format(dispute.status)}</h2>
+        {disputes.map((dispute) => <section key={dispute.id} className="panel owner-controls"><h2>Dispute · {format(dispute.status)}</h2>
           <p className="muted-copy">Booking reference {id}</p><p>{dispute.category ?? "Other"} · {dispute.reason}</p>
+          {statements.filter((entry) => entry.disputeId === dispute.id).map((entry) => <p key={entry.id} className="item-description">
+            {entry.actorId === viewerId ? "Your statement" : "Other participant’s statement"} · {entry.statement}
+          </p>)}
+          {dispute.status === "OPEN" && !statements.some((entry) => entry.disputeId === dispute.id && entry.actorId === viewerId) &&
+            <PrivateNoteForm path={`/api/bookings/${id}/statement`} field="statement" label="Your statement" button="Record statement" maxLength={2000} />}
           {dispute.resolution && <p>Administrator decision: {dispute.resolution}</p>}
         </section>)}
       </div>
