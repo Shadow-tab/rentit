@@ -43,6 +43,8 @@ export const auth = betterAuth({
   trustedOrigins: [url.origin],
   database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
   socialProviders: google ? { google } : {},
+  // Rent!t uses Google to authenticate and link accounts. Provider tokens stay server-side.
+  disabledPaths: ["/get-access-token", "/refresh-token", "/account-info"],
   onAPIError: { errorURL: new URL("/sign-in?googleError=1", url).href },
   emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },

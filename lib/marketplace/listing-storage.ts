@@ -17,7 +17,7 @@ export async function storeListingPhoto(file: File) {
 
   let bytes: Buffer
   try {
-    const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 16_000_000, failOn: "warning" })
+    const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 4096 ** 2, failOn: "warning" })
     const meta = await image.metadata()
     if (!meta.format || !formats.has(meta.format) || !meta.width || !meta.height ||
       meta.width > 4096 || meta.height > 4096 || (meta.pages ?? 1) > 1) throw new Error()

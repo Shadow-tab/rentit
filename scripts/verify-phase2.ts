@@ -117,6 +117,12 @@ async function main() {
     const sessionResponse = await request("/api/auth/get-session", { cookie: renter.cookie })
     assert.equal((await sessionResponse.json()).user.id, renter.id)
     assert.equal((await db.select({ id: session.id }).from(session).where(eq(session.userId, renter.id))).length, 1)
+    for (const endpoint of ["get-access-token", "refresh-token"]) {
+      const response = await request(`/api/auth/${endpoint}`, {
+        cookie: renter.cookie, body: { providerId: "release-fixture" },
+      })
+      assert.equal(response.status, 404)
+    }
     const login = await request("/api/auth/sign-in/email", { body: { email: renter.email, password, rememberMe: true } })
     assert.equal(login.status, 200)
     const loginCookie = sessionCookie(login)

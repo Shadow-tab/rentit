@@ -88,3 +88,16 @@ for the deposit modes, private photos, administrator decisions, and verification
 Approved administrators can open `/admin` from their account.
 See the [administration guide](docs/administration.md) for moderation behavior,
 private case records, provisioning and verification.
+
+## Vercel release
+
+Use the Next.js preset and Node.js 24.x. Set server-only `DATABASE_URL`,
+`BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL` (the exact deployment HTTPS origin).
+Google sign-in also needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; register
+`<BETTER_AUTH_URL>/api/auth/callback/google` for each enabled origin. Real
+listing uploads require an optional `BLOB_READ_WRITE_TOKEN`. See `.env.example`
+for the other optional settings.
+
+Apply the reviewed migrations to the intended database before routing traffic.
+Keep the development seed and verification commands on the development database.
+Provision administrator membership privately using the [administration guide](docs/administration.md).
