@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { attachUploadedImage, authorizeListingImage, changeAvailability, OwnerError, removeListingImage, saveBusiness, saveDraft, saveListing, setListingState } from "@/lib/marketplace/owner"
+import { readUploadForm } from "@/lib/marketplace/upload-body"
 import { ownerResponse } from "@/lib/marketplace/owner-http"
 import { discardPendingListingPhoto, isListingStorageConfigured, storeListingPhoto } from "@/lib/marketplace/listing-storage"
 
@@ -21,9 +22,9 @@ export function POST(request: Request, context: RouteContext<"/api/owner/[...pat
     if (action === "upload") {
       await authorizeListingImage(id)
       if (!isListingStorageConfigured()) throw new OwnerError(503, "Uploads are unavailable. Select a demonstration photo instead.")
-      const size = Number(request.headers.get("content-length"))
-      if (!Number.isSafeInteger(size) || size <= 0 || size > 4_100_000) throw new OwnerError(400, "Choose an image up to 4 MB.")
-      const photo = (await request.formData()).get("photo")
+      const form = await readUploadForm(request, 4_100_000)
+      if (!form) throw new OwnerError(400, "Choose an image up to 4 MB.")
+      const photo = form.get("photo")
       if (!(photo instanceof File)) throw new OwnerError(400, "Choose an image file.")
       const url = await storeListingPhoto(photo)
       try {

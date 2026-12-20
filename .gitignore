@@ -74,6 +74,8 @@ web_modules/
 
 # Local credentials and tool configuration
 .mcp.json
+/.vscode/mcp.json
+/.aws/
 .npmrc
 *.key
 *.p12

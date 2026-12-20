@@ -19,5 +19,14 @@ export function getDatabaseUrl() {
     throw new Error("DATABASE_URL must be a valid PostgreSQL connection URL.")
   }
 
+  if (process.env.VERCEL_ENV === "production" && (
+    parsedUrl.username !== "rentit_runtime" ||
+    parsedUrl.pathname !== "/rentit_release" ||
+    !parsedUrl.hostname.endsWith(".neon.tech") ||
+    !["require", "verify-full"].includes(parsedUrl.searchParams.get("sslmode") ?? "")
+  )) {
+    throw new Error("Vercel production requires a TLS Neon connection as rentit_runtime to rentit_release.")
+  }
+
   return databaseUrl
 }

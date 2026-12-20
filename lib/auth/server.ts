@@ -6,14 +6,18 @@ import { createAuthMiddleware, APIError } from "better-auth/api"
 import { z } from "zod"
 import { db } from "@/lib/db"
 import * as schema from "@/lib/db/schema/auth"
+import { authClientIpHeader } from "./client-ip"
 
 const env = z.object({
   BETTER_AUTH_SECRET: z.string().min(32),
   BETTER_AUTH_URL: z.url(),
-  AUTH_CLIENT_IP_HEADER: z.string().regex(/^[a-z0-9-]+$/).optional(),
 }).parse(process.env)
 
 const url = new URL(env.BETTER_AUTH_URL)
+if (process.env.VERCEL_ENV === "production" && url.protocol !== "https:") {
+  throw new Error("BETTER_AUTH_URL must use HTTPS in Vercel production.")
+}
+
 if (
   url.href !== `${url.origin}/` ||
   (url.protocol !== "https:" &&
@@ -43,6 +47,13 @@ export const auth = betterAuth({
   trustedOrigins: [url.origin],
   database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
   socialProviders: google ? { google } : {},
+  account: { encryptOAuthTokens: true },
+  databaseHooks: {
+    account: {
+      create: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+      update: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+    },
+  },
   // Rent!t uses Google to authenticate and link accounts. Provider tokens stay server-side.
   disabledPaths: ["/get-access-token", "/refresh-token", "/account-info"],
   onAPIError: { errorURL: new URL("/sign-in?googleError=1", url).href },
@@ -51,7 +62,7 @@ export const auth = betterAuth({
   advanced: {
     useSecureCookies: url.protocol === "https:",
     defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
-    ipAddress: { ipAddressHeaders: env.AUTH_CLIENT_IP_HEADER ? [env.AUTH_CLIENT_IP_HEADER] : [] },
+    ipAddress: { ipAddressHeaders: [authClientIpHeader] },
   },
   logger: { disabled: true },
   rateLimit: {
@@ -62,10 +73,15 @@ export const auth = betterAuth({
     customRules: {
       "/sign-in/email": { window: 60, max: 8 },
       "/sign-up/email": { window: 60, max: 5 },
+      "/sign-in/social": { window: 60, max: 15 },
+      "/link-social": { window: 60, max: 10 },
     },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.idToken) {
+        throw new APIError("BAD_REQUEST", { message: "Use the browser Google sign-in flow." })
+      }
       const validator = ctx.path === "/sign-up/email" ? registration :
         ctx.path === "/sign-in/email" ? credentials : null
       if (validator && !validator.safeParse(ctx.body).success) {

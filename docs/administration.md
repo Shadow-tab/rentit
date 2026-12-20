@@ -15,3 +15,13 @@ Dispute cases retain both participants’ statements, the booking timeline, hand
 - Deployments must keep the existing database and optional Blob credentials server-only and set the production HTTPS Better Auth URL. Give the application role read access to administrator membership and keep membership writes and schema changes in restricted operator roles. This phase does not create a production deployment.
 
 Run the usual typecheck, lint and production build. Apply the reviewed migration to the approved development database and use `RENTIT_CONFIRM_DEV_DB=yes npm run db:verify` against the local build. The verifier uses synthetic participants and provisions temporary administrator membership only for the duration of the test.
+
+The default response policy blocks framing, plug-ins, foreign form targets and
+referrer disclosure. API responses default to private, non-cacheable handling.
+Vercel production requires an HTTPS Better Auth origin. Auth rate limiting uses
+Vercel ingress’s overwritten client-IP header. Other environments share
+a fallback bucket. Better Auth encrypts newly stored OAuth access and refresh
+tokens. Rent!t uses the browser authorization-code flow and discards unused
+provider ID tokens on account writes. Existing provider records have not been
+rewritten. Review and revoke legacy provider tokens before moving any existing
+OAuth records into production. See [the release runbook](deployment.md).
