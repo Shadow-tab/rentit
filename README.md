@@ -82,3 +82,9 @@ for migration, photo storage and verification details.
 Rent!t supports server-priced requests, demo deposit commitments, and independent
 pickup and return checklists. See the [digital rental workflow](docs/rental-workflow.md)
 for the deposit modes, private photos, administrator decisions, and verification.
+
+## Administration
+
+Approved administrators can open `/admin` from their account.
+See the [administration guide](docs/administration.md) for moderation behavior,
+private case records, provisioning and verification.
