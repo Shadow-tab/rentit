@@ -6,6 +6,7 @@ export const ownerType = pgEnum("owner_type", ["INDIVIDUAL", "BUSINESS"])
 
 export const profiles = pgTable("profiles", {
   userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  restrictedAt: timestamp("restricted_at", { withTimezone: true }),
   ownerType: ownerType("owner_type").notNull().default("INDIVIDUAL"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

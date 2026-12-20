@@ -45,6 +45,7 @@ export const listings = pgTable("listings", {
   description: text().notNull(),
   condition: text(),
   publicOwnerName: text("public_owner_name"),
+  moderatedAt: timestamp("moderated_at", { withTimezone: true }),
   demonstration: boolean().notNull().default(false),
   dailyRateMinor: integer("daily_rate_minor").notNull(),
   depositMinor: integer("deposit_minor").notNull().default(0),
@@ -95,4 +96,16 @@ export const listingBlocks = pgTable("listing_blocks", {
 }, (t) => [
   index("listing_blocks_listing_idx").on(t.listingId, t.startDate),
   check("listing_blocks_dates", sql`isfinite(${t.startDate}) AND isfinite(${t.endDate}) AND ${t.endDate} > ${t.startDate}`),
+])
+
+export const listingReports = pgTable("listing_reports", {
+  id: uuid().primaryKey().defaultRandom(),
+  listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  reporterId: text("reporter_id").notNull().references(() => user.id),
+  reason: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+}, (t) => [
+  unique("listing_report_once").on(t.listingId, t.reporterId),
+  check("listing_report_reason_valid", sql`length(trim(${t.reason})) BETWEEN 5 AND 1000`),
 ])

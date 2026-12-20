@@ -92,6 +92,8 @@ export const auditLogs = pgTable("audit_logs", {
   id: uuid().primaryKey().defaultRandom(),
   actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
   action: text().notNull(),
+  reason: text(),
+  subjectUserId: text("subject_user_id").references(() => user.id, { onDelete: "set null" }),
   entityId: uuid("entity_id").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("audit_entity_idx").on(t.entityId, t.createdAt)])
@@ -129,4 +131,15 @@ export const rentalEvidence = pgTable("rental_evidence", {
 }, (t) => [
   unique("rental_evidence_actor_stage").on(t.bookingId, t.actorId, t.purpose),
   check("rental_evidence_valid", sql`${t.purpose} IN ('PICKUP','RETURN','DISPUTE') AND length(${t.encoded}) <= 800000`),
+])
+
+export const disputeStatements = pgTable("dispute_statements", {
+  id: uuid().primaryKey().defaultRandom(),
+  disputeId: uuid("dispute_id").notNull().references(() => disputes.id, { onDelete: "cascade" }),
+  actorId: text("actor_id").notNull().references(() => user.id),
+  statement: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("dispute_statement_once").on(t.disputeId, t.actorId),
+  check("dispute_statement_length", sql`length(trim(${t.statement})) BETWEEN 5 AND 2000`),
 ])

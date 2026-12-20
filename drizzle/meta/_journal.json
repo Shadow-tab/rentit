@@ -43,6 +43,13 @@
       "when": 1797724359631,
       "tag": "0005_protect_partial_deposits",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797764777220,
+      "tag": "0006_administration",
+      "breakpoints": true
     }
   ]
 }
